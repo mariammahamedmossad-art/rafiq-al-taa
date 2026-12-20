@@ -1,0 +1,298 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>رفيق الطاعة | برنامج القرآن والذكر والمواقيت</title>
+    <link rel="stylesheet" href="style.css">
+</head>
+<body>
+    <!-- نافذة الدخول بالاسم الشخصي -->
+    <div id="name-modal" class="modal-backdrop" style="display: none;">
+        <div class="modal-card">
+            <div class="brand-mark">ر</div>
+            <h2>أهلاً بك في رفيق الطاعة</h2>
+            <p class="muted-note">اكتب اسمك ليظهر في الترحيب وشهادة إتمام الدورة الكاملة (رجب، شعبان، رمضان).</p>
+            <input type="text" id="user-name-input" class="search-input" placeholder="مثال: مريم أحمد" maxlength="40">
+            <div class="action-group mt-16" style="justify-content: center;">
+                <button class="btn btn-primary" onclick="saveUserName()">ابدأ الرحلة</button>
+            </div>
+        </div>
+    </div>
+
+    <div class="app-shell">
+        <aside class="sidebar">
+            <div class="brand">
+                <div class="brand-mark">ر</div>
+                <div>
+                    <h1>رفيق الطاعة</h1>
+                    <p id="sidebar-user-greeting">مرحباً بك</p>
+                </div>
+            </div>
+
+            <nav class="tabs" aria-label="أقسام البرنامج">
+                <button class="tab-btn active" onclick="showSection('prayer', this)">🕌 مواقيت الصلاة</button>
+                <button class="tab-btn" onclick="showSection('quran', this)">📖 المصحف الشريف</button>
+                <button class="tab-btn" onclick="showSection('hadith', this)">📜 الأحاديث</button>
+                <button class="tab-btn" onclick="showSection('azkar', this)">☀️ الأذكار</button>
+                <button class="tab-btn" onclick="showSection('letters', this)">✉️ رسائل القرآن</button>
+                <button class="tab-btn" onclick="showSection('friday', this)">🤲 الأدعية والجمعة</button>
+                <button class="tab-btn" onclick="showSection('certificates', this)">🏆 شهادة الدورة</button>
+                <button class="tab-btn" onclick="showSection('videos', this)">🎥 مقاطع الشيوخ</button>
+            </nav>
+
+            <div class="sidebar-footer">
+                «أحب الأعمال إلى الله أدومها وإن قلّ»
+            </div>
+        </aside>
+
+        <div class="workspace">
+            <header class="topbar">
+                <div>
+                    <div id="topbar-heading" class="topbar-title">🕌 مواقيت الصلاة</div>
+                    <div id="topbar-user-sub" class="muted-note"></div>
+                </div>
+                <div class="action-group">
+                    <button class="btn btn-soft" onclick="openNameModal()">تغيير الاسم</button>
+                    <button class="btn btn-soft" onclick="testPrayerReminderNow()">اختبار التذكير 🔔</button>
+                </div>
+            </header>
+
+            <main class="container">
+                <!-- شريط تنبيه وقت الصلاة والتذكير المتكرر -->
+                <div id="prayer-reminder-banner" class="reminder-banner" style="display: none;">
+                    <div class="reminder-content">
+                        <div>
+                            <h3 id="reminder-title">🔔 حان الآن موعد الصلاة</h3>
+                            <p id="reminder-subtitle">يستمر التذكير حتى تأكيد أداء الصلاة</p>
+                        </div>
+                        <div class="action-group">
+                            <button class="btn btn-soft" onclick="playAlertTone()">تشغيل الصوت 🔔</button>
+                            <button class="btn btn-primary" onclick="confirmPrayerDone()">تمّت الصلاة ✓</button>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- 1. مواقيت الصلاة وإعدادات الصوت -->
+                <section id="prayer" class="section active">
+                    <div class="panel">
+                        <div class="panel-top">
+                            <div>
+                                <h2>🕌 مواقيت الصلاة اليوم</h2>
+                                <p id="hijri-date" class="pill-badge">جاري تحميل التاريخ الهجري...</p>
+                            </div>
+                            <div class="action-group">
+                                <label for="city-select" class="field-label">المدينة:</label>
+                                <select id="city-select" class="select-input" onchange="fetchPrayerTimes(this.value)">
+                                    <option value="Cairo">القاهرة</option>
+                                    <option value="Alexandria">الإسكندرية</option>
+                                    <option value="Giza">الجيزة</option>
+                                    <option value="Beheira">البحيرة</option>
+                                    <option value="Mansoura">المنصورة</option>
+                                    <option value="Tanta">طنطا</option>
+                                    <option value="Aswan">أسوان</option>
+                                    <option value="Makkah">مكة المكرمة</option>
+                                    <option value="Madinah">المدينة المنورة</option>
+                                </select>
+                            </div>
+                        </div>
+
+                        <div class="toolbar-row mb-14">
+                            <label for="sound-preset-select" class="field-label">نغمة التذكير:</label>
+                            <select id="sound-preset-select" class="select-input" onchange="setSoundPreset(this.value)">
+                                <option value="haramain">نداء الحرمين (هادئة ومتناغمة)</option>
+                                <option value="fajr">نغمة فجر هادئة</option>
+                                <option value="chime">رنين لطيف متصاعد</option>
+                                <option value="custom">ملف صوتي من الجهاز</option>
+                            </select>
+                            <input type="file" id="custom-sound-file" accept="audio/*" class="file-input-hidden" onchange="handleCustomSoundUpload(event)">
+                            <button class="btn btn-soft" onclick="document.getElementById('custom-sound-file').click()">اختيار صوت</button>
+                            <button class="btn btn-soft" onclick="playAlertTone()">معاينة الصوت</button>
+                        </div>
+
+                        <div class="next-prayer-box">
+                            <span>الصلاة القادمة: <strong id="next-prayer-name">--</strong></span>
+                            <span>متبقي: <strong id="prayer-countdown" dir="ltr">--:--:--</strong></span>
+                        </div>
+
+                        <div class="prayer-grid" id="prayer-times-grid"></div>
+                    </div>
+                </section>
+
+                <!-- 2. المصحف الشريف -->
+                <section id="quran" class="section">
+                    <div class="panel">
+                        <div class="toolbar-row">
+                            <label for="surah-select" class="field-label">السورة:</label>
+                            <select id="surah-select" class="select-input" onchange="loadSurah(this.value)">
+                                <option value="">جاري تحميل فهرس السور...</option>
+                            </select>
+                            <button class="btn btn-soft" onclick="saveBookmark()">حفظ الوقوف 🔖</button>
+                        </div>
+
+                        <div class="surah-banner">
+                            <h2 id="surah-title">سورة الفاتحة</h2>
+                            <p id="surah-meta">مكية • 7 آيات</p>
+                            <audio id="surah-audio" controls class="audio-player"></audio>
+                        </div>
+
+                        <div id="bismillah" class="bismillah">بِسْمِ اللَّهِ الرَّحْمَٰنِ الرَّحِيمِ</div>
+                        <div class="quran-text" id="quran-content">جاري تحميل الآيات...</div>
+
+                        <div class="mt-16">
+                            <button id="complete-wird-btn" class="btn btn-primary" onclick="markWirdDone()">إتمام ورد اليوم ✓</button>
+                        </div>
+                    </div>
+                </section>
+
+                <!-- 3. الأحاديث -->
+                <section id="hadith" class="section">
+                    <div class="panel">
+                        <div class="panel-top">
+                            <h2>📜 الأحاديث النبوية</h2>
+                            <button id="hadith-read-btn" class="btn btn-soft" onclick="markHadithReadToday()">تسجيل قراءة حديث اليوم ✓</button>
+                        </div>
+
+                        <div class="toolbar-row">
+                            <label for="book-select" class="field-label">الكتاب:</label>
+                            <select id="book-select" class="select-input" onchange="changeHadithBook(this.value)">
+                                <option value="famous">الأحاديث الصحيحة المشهورة</option>
+                                <option value="bukhari">صحيح البخاري كاملاً</option>
+                                <option value="muslim">صحيح مسلم كاملاً</option>
+                            </select>
+                            <input type="text" id="hadith-search" class="search-input" placeholder="ابحث بكلمة أو رقم..." oninput="filterHadiths(this.value)">
+                        </div>
+
+                        <p id="hadith-count-info" class="pill-badge mb-14">جاري التحميل...</p>
+
+                        <div class="quote-box">
+                            <p class="quote-text" id="hadith-text"></p>
+                            <span class="quote-source" id="hadith-source"></span>
+                        </div>
+
+                        <div class="action-group mt-16">
+                            <button class="btn btn-soft" onclick="prevHadith()">السابق ←</button>
+                            <button class="btn btn-primary" onclick="nextHadith()">التالي →</button>
+                        </div>
+                    </div>
+                </section>
+
+                <!-- 4. الأذكار -->
+                <section id="azkar" class="section">
+                    <div class="panel">
+                        <div class="panel-top">
+                            <div>
+                                <h2 id="azkar-heading">☀️ أذكار الصباح</h2>
+                                <p id="azkar-progress-text" class="muted-note">تم إتمام 0 من 0</p>
+                            </div>
+                            <div class="action-group">
+                                <button id="btn-morning" class="btn btn-primary" onclick="switchAzkarTab('morning')">الصباح</button>
+                                <button id="btn-evening" class="btn btn-soft" onclick="switchAzkarTab('evening')">المساء</button>
+                                <button id="btn-azkar-filter-all" class="btn btn-primary" onclick="setAzkarFilter('all')">الكل</button>
+                                <button id="btn-azkar-filter-pending" class="btn btn-soft" onclick="setAzkarFilter('pending')">غير المكتمل</button>
+                                <button class="btn btn-soft" onclick="changeAzkarFontSize(-1)">تصغير</button>
+                                <button class="btn btn-soft" onclick="changeAzkarFontSize(1)">تكبير</button>
+                                <button class="btn btn-soft" onclick="resetCurrentAzkar()">إعادة ↻</button>
+                            </div>
+                        </div>
+
+                        <div class="progress-track">
+                            <div id="azkar-progress-fill" class="progress-fill"></div>
+                        </div>
+
+                        <div id="azkar-list" class="stack-list"></div>
+                    </div>
+                </section>
+
+                <!-- 5. رسائل من القرآن في أظرف -->
+                <section id="letters" class="section">
+                    <div class="panel">
+                        <div class="panel-top">
+                            <div>
+                                <h2>✉️ رسائل من القرآن</h2>
+                                <p class="muted-note">افتح الظرف لقراءة الآية ورسالتها</p>
+                            </div>
+                            <button class="btn btn-soft" onclick="closeAllEnvelopes()">إغلاق الأظرف</button>
+                        </div>
+                        <div id="quran-envelopes-grid" class="envelopes-grid"></div>
+                    </div>
+                </section>
+
+                <!-- 6. الأدعية والجمعة -->
+                <section id="friday" class="section">
+                    <div class="panel">
+                        <div class="panel-top">
+                            <div>
+                                <h2>🤲 الأدعية وساعة الجمعة</h2>
+                                <p id="duas-count-badge" class="pill-badge">40+ دعاء صحيح ومأثور</p>
+                            </div>
+                            <div class="action-group">
+                                <button id="friday-dua-done-btn" class="btn btn-soft" onclick="markDuasDoneToday()">إتمام ورد الأدعية ✓</button>
+                                <button class="btn btn-soft" onclick="changeFridayFontSize(-1)">تصغير</button>
+                                <button class="btn btn-soft" onclick="changeFridayFontSize(1)">تكبير</button>
+                            </div>
+                        </div>
+
+                        <div class="toolbar-row mb-14">
+                            <button id="btn-dua-all" class="btn btn-primary" onclick="setDuaCategory('all')">الكل</button>
+                            <button id="btn-dua-forgiveness" class="btn btn-soft" onclick="setDuaCategory('forgiveness')">المغفرة</button>
+                            <button id="btn-dua-relief" class="btn btn-soft" onclick="setDuaCategory('relief')">الفرج والهم</button>
+                            <button id="btn-dua-guidance" class="btn btn-soft" onclick="setDuaCategory('guidance')">الهداية والحفظ</button>
+                            <input type="text" id="dua-search" class="search-input" placeholder="ابحث في الأدعية..." oninput="filterDuas(this.value)">
+                        </div>
+
+                        <div class="highlight-box">
+                            <p class="friday-dua-text">
+                                «خير يوم طلعت عليه الشمس يوم الجمعة» — اللهم تقبل منا ومنكم صالح الأعمال.
+                            </p>
+                        </div>
+
+                        <div id="friday-duas-list" class="stack-list"></div>
+                    </div>
+                </section>
+
+                <!-- 7. شهادة إتمام الدورة الكاملة (رجب + شعبان + رمضان) -->
+                <section id="certificates" class="section">
+                    <div class="panel">
+                        <div class="panel-top">
+                            <div>
+                                <h2>🏆 شهادة إتمام الدورة الكاملة</h2>
+                                <p class="muted-note">تُمنح الشهادة بعد إتمام رجب وشعبان ورمضان (90 يوماً: صلاة + أذكار + أدعية + حديث)</p>
+                            </div>
+                            <div class="action-group">
+                                <button class="btn btn-soft" onclick="recordFullDayCommitment()">تسجيل التزام اليوم ✓</button>
+                                <button class="btn btn-soft" onclick="simulateFullCycleCompletion()">اختبار إتمام الدورة</button>
+                                <button class="btn btn-soft" onclick="resetCycleProgress()">إعادة ضبط الدورة</button>
+                            </div>
+                        </div>
+
+                        <div id="cycle-summary-grid" class="prayer-grid mb-14"></div>
+                        <div id="certificate-stage"></div>
+                    </div>
+                </section>
+
+                <!-- 8. مقاطع يوتيوب (ياسر الدوسري وأمجد سمير) -->
+                <section id="videos" class="section">
+                    <div class="panel">
+                        <div class="panel-top">
+                            <div>
+                                <h2>🎥 مقاطع الشيخ ياسر الدوسري والشيخ أمجد سمير</h2>
+                                <p class="muted-note">تشغيل مباشر داخل البرنامج مع رابط فتح خارجي احتياطي</p>
+                            </div>
+                            <div class="action-group">
+                                <button id="btn-vid-all" class="btn btn-primary" onclick="filterVideosCategory('all')">الكل</button>
+                                <button id="btn-vid-dosari" class="btn btn-soft" onclick="filterVideosCategory('dosari')">ياسر الدوسري</button>
+                                <button id="btn-vid-amjad" class="btn btn-soft" onclick="filterVideosCategory('amjad')">أمجد سمير</button>
+                            </div>
+                        </div>
+
+                        <div id="videos-list" class="videos-grid"></div>
+                    </div>
+                </section>
+            </main>
+        </div>
+    </div>
+
+    <script src="script.js"></script>
+</body>
+</html>
