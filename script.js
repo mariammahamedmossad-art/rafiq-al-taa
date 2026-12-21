@@ -35,6 +35,7 @@ function showSection(sectionId, btnElement) {
     if (topHeading && sectionTitlesMap[sectionId]) topHeading.textContent = sectionTitlesMap[sectionId];
 
     if (sectionId === 'certificates') renderCertificateSection();
+    if (sectionId === 'videos') renderSheikhVideos();
 }
 
 // ==========================================
@@ -125,7 +126,6 @@ function syncDailyStatusButtons() {
     }
 }
 
-// إتمام شهر واحد (30 يومًا) أو كل الأشهر للمعاينة
 function simulateMonthCompletion(monthKey = selectedCertificateMonthKey) {
     const m = CYCLE_MONTHS.find(item => item.key === monthKey) || CYCLE_MONTHS[0];
     const days = Array.from({ length: m.targetDays }, (_, i) => `done-${m.key}-${i + 1}`);
@@ -228,13 +228,55 @@ function renderCertificateSection() {
 }
 
 // ==========================================
-// 1. مواقيت الصلاة + تذكير ذكي كل 15 دقيقة لكل الصلوات
+// 1. مواقيت الصلاة + تذكير تلقائي كل 15 دقيقة لكل الصلوات
 // ==========================================
-const REMINDER_REPEAT_MS = 15 * 60 * 1000; // كل ربع ساعة (15 دقيقة)
+const REMINDER_REPEAT_MS = 15 * 60 * 1000;
 let countdownInterval = null;
 let currentPrayerSchedule = [];
 let activeAlertPrayer = null;
 let customAudioUrl = null;
+let sharedAudioCtx = null;
+let audioUnlocked = false;
+
+function getSharedAudioContext() {
+    const AudioCtx = window.AudioContext || window.webkitAudioContext;
+    if (!AudioCtx) return null;
+    if (!sharedAudioCtx) sharedAudioCtx = new AudioCtx();
+    if (sharedAudioCtx.state === 'suspended') {
+        sharedAudioCtx.resume().catch(() => {});
+    }
+    return sharedAudioCtx;
+}
+
+function requestNotificationPermissionSafe() {
+    if (!('Notification' in window)) return;
+    if (Notification.permission === 'default') {
+        Notification.requestPermission().catch(() => {});
+    }
+}
+
+function sendSystemPrayerNotification(prayer) {
+    if (!('Notification' in window) || Notification.permission !== 'granted') return;
+    try {
+        new Notification(`رفيق الطاعة — صلاة ${prayer.name}`, {
+            body: `حان موعد الصلاة (${formatTo12Hour(prayer.time)}) ولم يتم تسجيلها بعد.`,
+            tag: `prayer-${getTodayDateStr()}-${prayer.key}`,
+            renotify: true
+        });
+    } catch (e) {}
+}
+
+function unlockAudioOnFirstGesture() {
+    const unlock = () => {
+        audioUnlocked = true;
+        getSharedAudioContext();
+        requestNotificationPermissionSafe();
+        document.removeEventListener('pointerdown', unlock);
+        document.removeEventListener('keydown', unlock);
+    };
+    document.addEventListener('pointerdown', unlock, { once: true });
+    document.addEventListener('keydown', unlock, { once: true });
+}
 
 function setSoundPreset(preset) { localStorage.setItem('prayer_sound_preset', preset); }
 
@@ -256,10 +298,8 @@ function playAlertTone() {
     }
 
     try {
-        const AudioCtx = window.AudioContext || window.webkitAudioContext;
-        if (!AudioCtx) return;
-        const ctx = new AudioCtx();
-        if (ctx.state === 'suspended') ctx.resume();
+        const ctx = getSharedAudioContext();
+        if (!ctx) return;
 
         const sequences = {
             haramain: [
@@ -363,8 +403,11 @@ function checkPrayerScheduleTrigger() {
 
     if (!lastSent || (nowMs - lastSent >= REMINDER_REPEAT_MS)) {
         localStorage.setItem(getLastReminderKey(duePrayer.key), String(nowMs));
-        playAlertTone();
         showReminderBannerUI(duePrayer, 'تذكير كل 15 دقيقة حتى يتم التسجيل');
+        sendSystemPrayerNotification(duePrayer);
+        if (audioUnlocked) {
+            playAlertTone();
+        }
     } else {
         const minsAgo = Math.floor((nowMs - lastSent) / 60000);
         const remain = Math.max(1, 15 - minsAgo);
@@ -373,11 +416,13 @@ function checkPrayerScheduleTrigger() {
 }
 
 function testPrayerReminderNow() {
+    audioUnlocked = true;
     const now = new Date();
     const hm = `${String(now.getHours()).padStart(2, '0')}:${String(now.getMinutes()).padStart(2, '0')}`;
     const sample = getCurrentDuePrayer() || currentPrayerSchedule.find(p => p.key !== 'Sunrise') || { key: 'Test', name: 'تجريبي', time: hm };
     activeAlertPrayer = { ...sample, key: `${sample.key}_test` };
     showReminderBannerUI(activeAlertPrayer, 'تجربة التنبيه');
+    sendSystemPrayerNotification(activeAlertPrayer);
     playAlertTone();
 }
 
@@ -739,9 +784,86 @@ function renderFridayDuas() {
 }
 
 // ==========================================
+// 7. مقاطع الشيخ ياسر الدوسري والشيخ أمجد سمير (تشغيل مدمج)
+// ==========================================
+const sheikhVideosData = [
+    {
+        id: 'dossary-1',
+        sheikh: 'dossary',
+        sheikhName: 'الشيخ ياسر الدوسري',
+        title: 'تلاوة خاشعة من القرآن الكريم',
+        embedUrl: 'https://www.youtube.com/embed?listType=search&list=ياسر+الدوسري+تلاوة+خاشعة'
+    },
+    {
+        id: 'dossary-2',
+        sheikh: 'dossary',
+        sheikhName: 'الشيخ ياسر الدوسري',
+        title: 'دعاء وتضرع في الحرم المكي',
+        embedUrl: 'https://www.youtube.com/embed?listType=search&list=ياسر+الدوسري+دعاء+الحرم'
+    },
+    {
+        id: 'amgad-1',
+        sheikh: 'amgad',
+        sheikhName: 'الشيخ أمجد سمير',
+        title: 'خواطر إيمانية وتزكية القلب',
+        embedUrl: 'https://www.youtube.com/embed?listType=search&list=أمجد+سمير+خواطر+إيمانية'
+    },
+    {
+        id: 'amgad-2',
+        sheikh: 'amgad',
+        sheikhName: 'الشيخ أمجد سمير',
+        title: 'رسائل الطمأنينة والرجاء',
+        embedUrl: 'https://www.youtube.com/embed?listType=search&list=أمجد+سمير+الطمأنينة'
+    }
+];
+
+let currentVideoFilter = 'all';
+
+function filterSheikhVideos(filterKey, btnEl) {
+    currentVideoFilter = filterKey;
+    document.querySelectorAll('[data-video-filter]').forEach(btn => {
+        btn.className = 'btn ' + (btn.dataset.videoFilter === filterKey ? 'btn-primary' : 'btn-soft');
+    });
+    if (btnEl) btnEl.className = 'btn btn-primary';
+    renderSheikhVideos();
+}
+
+function renderSheikhVideos() {
+    const grid = document.getElementById('videos-grid') || document.getElementById('sheikh-videos-grid');
+    if (!grid) return;
+
+    const list = currentVideoFilter === 'all'
+        ? sheikhVideosData
+        : sheikhVideosData.filter(v => v.sheikh === currentVideoFilter);
+
+    grid.innerHTML = '';
+    list.forEach(vid => {
+        const card = document.createElement('div');
+        card.className = 'video-card';
+        card.innerHTML = `
+            <div>
+                <span class="video-tag">${vid.sheikhName}</span>
+                <h3>${vid.title}</h3>
+            </div>
+            <iframe
+                class="video-frame"
+                src="${vid.embedUrl}"
+                title="${vid.title}"
+                allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture"
+                allowfullscreen
+                loading="lazy"></iframe>
+        `;
+        grid.appendChild(card);
+    });
+}
+
+// ==========================================
 // التهيئة عند التحميل
 // ==========================================
 document.addEventListener('DOMContentLoaded', () => {
+    unlockAudioOnFirstGesture();
+    requestNotificationPermissionSafe();
+
     const savedPreset = localStorage.getItem('prayer_sound_preset') || 'haramain';
     const sel = document.getElementById('sound-preset-select');
     if (sel) sel.value = savedPreset;
@@ -757,4 +879,5 @@ document.addEventListener('DOMContentLoaded', () => {
     renderQuranEnvelopes();
     renderFridayDuas();
     renderCertificateSection();
+    renderSheikhVideos();
 });
