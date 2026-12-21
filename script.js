@@ -5,7 +5,7 @@ const sectionTitlesMap = {
     azkar: '☀️ الأذكار',
     letters: '✉️ رسائل القرآن',
     friday: '🤲 الأدعية والجمعة',
-    certificates: '🏆 شهادة إتمام الدورة الكاملة',
+    certificates: '🏆 شهادات إتمام الأشهر (كل 30 يومًا)',
     videos: '🎥 مقاطع الشيخ ياسر الدوسري والشيخ أمجد سمير'
 };
 
@@ -70,7 +70,7 @@ function updateUserGreetingUI() {
 }
 
 // ==========================================
-// تتبع الدورة الكاملة (رجب + شعبان + رمضان = 90 يومًا)
+// تتبع الشهادات الشهرية (كل شهر = 30 يومًا)
 // ==========================================
 const CYCLE_MONTHS = [
     { key: 'Rajab', arName: 'رجب', targetDays: 30 },
@@ -78,6 +78,7 @@ const CYCLE_MONTHS = [
     { key: 'Ramadan', arName: 'رمضان', targetDays: 30 }
 ];
 let currentHijriMonthEn = 'Rajab';
+let selectedCertificateMonthKey = 'Rajab';
 
 function getDailyLog(dateStr = getTodayDateStr()) {
     try { return JSON.parse(localStorage.getItem(`daily_log_${dateStr}`) || '{}'); } catch (e) { return {}; }
@@ -124,6 +125,15 @@ function syncDailyStatusButtons() {
     }
 }
 
+// إتمام شهر واحد (30 يومًا) أو كل الأشهر للمعاينة
+function simulateMonthCompletion(monthKey = selectedCertificateMonthKey) {
+    const m = CYCLE_MONTHS.find(item => item.key === monthKey) || CYCLE_MONTHS[0];
+    const days = Array.from({ length: m.targetDays }, (_, i) => `done-${m.key}-${i + 1}`);
+    localStorage.setItem(`completed_days_${m.key}`, JSON.stringify(days));
+    selectedCertificateMonthKey = m.key;
+    renderCertificateSection();
+}
+
 function simulateFullCycleCompletion() {
     CYCLE_MONTHS.forEach(m => {
         const days = Array.from({ length: m.targetDays }, (_, i) => `done-${m.key}-${i + 1}`);
@@ -137,58 +147,80 @@ function resetCycleProgress() {
     renderCertificateSection();
 }
 
+function selectCertificateMonth(monthKey) {
+    selectedCertificateMonthKey = monthKey;
+    renderCertificateSection();
+}
+
 function renderCertificateSection() {
     const summaryGrid = document.getElementById('cycle-summary-grid');
     const stage = document.getElementById('certificate-stage');
     if (!summaryGrid || !stage) return;
 
     const name = getUserName() || 'رفيق الطاعة';
-    let totalDone = 0;
-    let totalTarget = 0;
     summaryGrid.innerHTML = '';
 
-    const monthsCompleted = CYCLE_MONTHS.map(m => {
+    const monthsData = CYCLE_MONTHS.map(m => {
         let days = [];
         try { days = JSON.parse(localStorage.getItem(`completed_days_${m.key}`) || '[]'); } catch (e) {}
         const count = Math.min(m.targetDays, Array.isArray(days) ? days.length : 0);
-        totalDone += count;
-        totalTarget += m.targetDays;
+        const completed = count >= m.targetDays;
 
-        const box = document.createElement('div');
-        box.className = 'prayer-card' + (count >= m.targetDays ? ' next-active' : '');
-        box.innerHTML = `<div><strong>${m.arName}</strong></div><div>${count} / ${m.targetDays} يوم</div>`;
+        const box = document.createElement('button');
+        box.type = 'button';
+        box.className = 'prayer-card' + (completed ? ' next-active' : '');
+        box.style.cursor = 'pointer';
+        box.style.width = '100%';
+        box.style.border = selectedCertificateMonthKey === m.key ? '2px solid var(--emerald)' : '';
+        box.innerHTML = `
+            <div><strong>شهر ${m.arName}</strong></div>
+            <div>${count} / ${m.targetDays} يوم</div>
+            <div class="item-sub">${completed ? 'شهادة متاحة ✓' : 'قيد الإتمام'}</div>
+        `;
+        box.onclick = () => selectCertificateMonth(m.key);
         summaryGrid.appendChild(box);
-        return count >= m.targetDays;
+
+        return { ...m, count, completed };
     });
 
-    const isCycleCompleted = monthsCompleted.every(Boolean);
+    const activeMonth = monthsData.find(m => m.key === selectedCertificateMonthKey) || monthsData[0];
 
-    if (!isCycleCompleted) {
+    if (!activeMonth.completed) {
+        const remaining = activeMonth.targetDays - activeMonth.count;
         stage.innerHTML = `
             <div class="locked-cert-box">
-                <h3>🔒 الشهادة مقفولة حتى إتمام الدورة الكاملة</h3>
+                <h3>🔒 شهادة شهر ${activeMonth.arName} مقفولة حتى إتمام 30 يومًا</h3>
                 <p class="muted-note mt-16">
-                    الإنجاز الحالي: <strong>${totalDone}</strong> من <strong>${totalTarget}</strong> يومًا في رجب وشعبان ورمضان.
+                    الإنجاز في شهر <strong>${activeMonth.arName}</strong>: <strong>${activeMonth.count}</strong> من <strong>${activeMonth.targetDays}</strong> يومًا (متبقي <strong>${remaining}</strong> أيام).
                     <br>كل يوم يُحسب بعد إتمام: الصلاة + الأذكار + الأدعية + قراءة الحديث.
                 </p>
+                <div class="action-group mt-16" style="justify-content:center;">
+                    <button class="btn btn-soft" onclick="simulateMonthCompletion('${activeMonth.key}')">معاينة شهادة ${activeMonth.arName} (30 يومًا)</button>
+                </div>
             </div>
         `;
         return;
     }
 
     const today = new Date().toLocaleDateString('ar-EG', { year: 'numeric', month: 'long', day: 'numeric' });
+    const switcherButtons = monthsData
+        .filter(m => m.completed)
+        .map(m => `<button class="btn ${m.key === activeMonth.key ? 'btn-primary' : 'btn-soft'}" onclick="selectCertificateMonth('${m.key}')">شهادة ${m.arName}</button>`)
+        .join('');
+
     stage.innerHTML = `
+        <div class="action-group mb-14" style="justify-content:center;">${switcherButtons}</div>
         <div class="certificate-sheet">
-            <div class="cert-kicker">برنامج رفيق الطاعة • إتمام الدورة الإيمانية الكاملة</div>
-            <h2 class="cert-heading">شهادة تقدير وإتمام</h2>
+            <div class="cert-kicker">برنامج رفيق الطاعة • شهادة إتمام شهرية (30 يومًا)</div>
+            <h2 class="cert-heading">شهادة تقدير وإتمام شهر ${activeMonth.arName}</h2>
             <p class="muted-note">تُمنح هذه الشهادة بكل اعتزاز إلى</p>
             <div class="cert-recipient">${name}</div>
             <p class="friday-dua-text">
-                وذلك لإتمام الدورة الكاملة في أشهر <strong>رجب وشعبان ورمضان</strong> (90 يومًا) بالمواظبة اليومية على الصلوات والأذكار والأدعية وقراءة الحديث النبوي الشريف.
+                وذلك لإتمام <strong>30 يومًا</strong> متواصلة في شهر <strong>${activeMonth.arName}</strong> بالمواظبة اليومية على الصلوات والأذكار والأدعية وقراءة الحديث النبوي الشريف.
             </p>
             <div class="cert-footer-row">
                 <div><strong>التاريخ:</strong> ${today}</div>
-                <div class="cert-seal">ختم<br>رفيق الطاعة</div>
+                <div class="cert-seal">ختم<br>${activeMonth.arName}</div>
                 <div><button class="btn btn-primary" onclick="window.print()">طباعة / حفظ PDF</button></div>
             </div>
         </div>
@@ -196,9 +228,12 @@ function renderCertificateSection() {
 }
 
 // ==========================================
-// 1. مواقيت الصلاة + نغمات تذكير محسّنة
+// 1. مواقيت الصلاة + تذكير ذكي كل 15 دقيقة لكل الصلوات
 // ==========================================
-let countdownInterval = null, currentPrayerSchedule = [], activeAlertPrayer = null, reminderRepeatTimer = null, lastTriggeredSlot = '';
+const REMINDER_REPEAT_MS = 15 * 60 * 1000; // كل ربع ساعة (15 دقيقة)
+let countdownInterval = null;
+let currentPrayerSchedule = [];
+let activeAlertPrayer = null;
 let customAudioUrl = null;
 
 function setSoundPreset(preset) { localStorage.setItem('prayer_sound_preset', preset); }
@@ -264,62 +299,99 @@ function playAlertTone() {
     } catch (e) {}
 }
 
-function getPrayerAckKey(key) { return `prayer_done_${getTodayDateStr()}_${key}`; }
+function getPrayerAckKey(key) {
+    return `prayer_done_${getTodayDateStr()}_${key}`;
+}
 
-function showReminderBannerUI(prayer) {
+function getLastReminderKey(key) {
+    return `prayer_last_rem_${getTodayDateStr()}_${key}`;
+}
+
+function showReminderBannerUI(prayer, extraNote = '') {
     const banner = document.getElementById('prayer-reminder-banner');
     const titleEl = document.getElementById('reminder-title');
     if (banner && titleEl) {
         banner.style.display = 'block';
-        titleEl.textContent = `🔔 حان موعد صلاة ${prayer.name} (${formatTo12Hour(prayer.time)})`;
+        titleEl.textContent = `🔔 لم يتم تسجيل صلاة ${prayer.name} (${formatTo12Hour(prayer.time)})${extraNote ? ' — ' + extraNote : ''}`;
     }
 }
 
-function startRepeatReminderLoop() {
-    if (reminderRepeatTimer) clearInterval(reminderRepeatTimer);
-    reminderRepeatTimer = setInterval(() => {
-        if (!activeAlertPrayer) { clearInterval(reminderRepeatTimer); return; }
-        if (localStorage.getItem(getPrayerAckKey(activeAlertPrayer.key)) === 'true') { confirmPrayerDone(); return; }
-        playAlertTone();
-    }, 60000);
+function hideReminderBannerUI() {
+    const banner = document.getElementById('prayer-reminder-banner');
+    if (banner) banner.style.display = 'none';
 }
 
-function triggerPrayerReminder(prayer, forceTest = false) {
-    if (!forceTest && localStorage.getItem(getPrayerAckKey(prayer.key)) === 'true') return;
-    const slotId = `${getTodayDateStr()}_${prayer.key}_${prayer.time.slice(0, 5)}`;
-    if (!forceTest && lastTriggeredSlot === slotId && activeAlertPrayer) return;
-    lastTriggeredSlot = slotId;
-    activeAlertPrayer = prayer;
-    showReminderBannerUI(prayer);
-    playAlertTone();
-    startRepeatReminderLoop();
+function getCurrentDuePrayer() {
+    const fardPrayers = currentPrayerSchedule.filter(p => p.key !== 'Sunrise');
+    if (!fardPrayers.length) return null;
+
+    const now = new Date();
+    const nowMinutes = now.getHours() * 60 + now.getMinutes();
+    let due = null;
+
+    for (const p of fardPrayers) {
+        const clean = (p.time || '').slice(0, 5);
+        const [h, m] = clean.split(':').map(Number);
+        if (Number.isNaN(h) || Number.isNaN(m)) continue;
+        const prayerMinutes = h * 60 + m;
+        if (nowMinutes >= prayerMinutes) {
+            due = p;
+        }
+    }
+    return due;
+}
+
+function checkPrayerScheduleTrigger() {
+    if (!currentPrayerSchedule.length) return;
+
+    const duePrayer = getCurrentDuePrayer();
+    if (!duePrayer) {
+        activeAlertPrayer = null;
+        hideReminderBannerUI();
+        return;
+    }
+
+    if (localStorage.getItem(getPrayerAckKey(duePrayer.key)) === 'true') {
+        activeAlertPrayer = null;
+        hideReminderBannerUI();
+        return;
+    }
+
+    activeAlertPrayer = duePrayer;
+    const nowMs = Date.now();
+    const lastSent = Number(localStorage.getItem(getLastReminderKey(duePrayer.key)) || 0);
+
+    if (!lastSent || (nowMs - lastSent >= REMINDER_REPEAT_MS)) {
+        localStorage.setItem(getLastReminderKey(duePrayer.key), String(nowMs));
+        playAlertTone();
+        showReminderBannerUI(duePrayer, 'تذكير كل 15 دقيقة حتى يتم التسجيل');
+    } else {
+        const minsAgo = Math.floor((nowMs - lastSent) / 60000);
+        const remain = Math.max(1, 15 - minsAgo);
+        showReminderBannerUI(duePrayer, `التذكير القادم خلال ${remain} دقيقة`);
+    }
 }
 
 function testPrayerReminderNow() {
     const now = new Date();
     const hm = `${String(now.getHours()).padStart(2, '0')}:${String(now.getMinutes()).padStart(2, '0')}`;
-    const sample = currentPrayerSchedule.find(p => p.key !== 'Sunrise') || { key: 'Test', name: 'تجريبي', time: hm };
-    triggerPrayerReminder({ ...sample, key: `${sample.key}_test` }, true);
+    const sample = getCurrentDuePrayer() || currentPrayerSchedule.find(p => p.key !== 'Sunrise') || { key: 'Test', name: 'تجريبي', time: hm };
+    activeAlertPrayer = { ...sample, key: `${sample.key}_test` };
+    showReminderBannerUI(activeAlertPrayer, 'تجربة التنبيه');
+    playAlertTone();
 }
 
 function confirmPrayerDone() {
-    if (activeAlertPrayer) localStorage.setItem(getPrayerAckKey(activeAlertPrayer.key.replace('_test', '')), 'true');
+    if (activeAlertPrayer) {
+        const realKey = activeAlertPrayer.key.replace('_test', '');
+        localStorage.setItem(getPrayerAckKey(realKey), 'true');
+    }
     updateDailyLog({ prayer: true });
     activeAlertPrayer = null;
-    if (reminderRepeatTimer) { clearInterval(reminderRepeatTimer); reminderRepeatTimer = null; }
-    const banner = document.getElementById('prayer-reminder-banner');
-    if (banner) banner.style.display = 'none';
+    hideReminderBannerUI();
 }
 
-function checkPrayerScheduleTrigger() {
-    if (!currentPrayerSchedule.length) return;
-    const now = new Date();
-    const hm = `${String(now.getHours()).padStart(2, '0')}:${String(now.getMinutes()).padStart(2, '0')}`;
-    for (const p of currentPrayerSchedule) {
-        if (p.key !== 'Sunrise' && (p.time || '').slice(0, 5) === hm) { triggerPrayerReminder(p, false); break; }
-    }
-}
-setInterval(checkPrayerScheduleTrigger, 15000);
+setInterval(checkPrayerScheduleTrigger, 30000);
 
 async function fetchPrayerTimes(city = 'Cairo') {
     const gridEl = document.getElementById('prayer-times-grid');
@@ -334,6 +406,9 @@ async function fetchPrayerTimes(city = 'Cairo') {
         const timings = json.data.timings;
         const hijri = json.data.date.hijri;
         currentHijriMonthEn = (hijri.month && hijri.month.en) || 'Rajab';
+        if (CYCLE_MONTHS.some(m => m.key === currentHijriMonthEn)) {
+            selectedCertificateMonthKey = currentHijriMonthEn;
+        }
         hijriEl.textContent = `${hijri.weekday.ar}، ${hijri.day} ${hijri.month.ar} ${hijri.year} هـ`;
 
         currentPrayerSchedule = [
@@ -345,6 +420,7 @@ async function fetchPrayerTimes(city = 'Cairo') {
             { key: 'Isha', name: 'العشاء', time: timings.Isha }
         ];
         renderPrayersAndCountdown(currentPrayerSchedule);
+        checkPrayerScheduleTrigger();
     } catch (e) {
         gridEl.innerHTML = '<p>تعذر تحميل المواقيت.</p>';
     }
@@ -583,7 +659,7 @@ function renderQuranEnvelopes() {
 }
 
 // ==========================================
-// 6. الأدعية والجمعة (42 دعاءً + تصنيف + بحث)
+// 6. الأدعية والجمعة
 // ==========================================
 const fridayDuasList = [
     { cat: 'relief', text: '«اللهم ربنا آتنا في الدنيا حسنة، وفي الآخرة حسنة، وقنا عذاب النار»', source: 'متفق عليه' },
@@ -616,97 +692,69 @@ const fridayDuasList = [
     { cat: 'guidance', text: '«اللهم حبب إلينا الإيمان وزينه في قلوبنا»', source: 'مأثور' },
     { cat: 'relief', text: '«اللهم إني أعوذ بك من شماتة الأعداء وعضال الداء»', source: 'أبو داود' },
     { cat: 'forgiveness', text: '«اللهم اغفر لحيينا وميتنا وشاهدنا وغائبنا»', source: 'أبو داود' },
-    { cat: 'guidance', text: '«اللهم اهدني فيمن هديت، وعافني فيمن عافيت»', source: 'الترمذي' },
-    { cat: 'relief', text: '«اللهم أصلح ذات بيننا وألف بين قلوبنا»', source: 'مأثور' },
-    { cat: 'guidance', text: '«اللهم ارزقني حبك وحب من ينفعني حبه عندك»', source: 'الترمذي' },
-    { cat: 'relief', text: '«اللهم إني أعوذ بك من غلبة الدين وقهر الرجال»', source: 'أبو داود' },
-    { cat: 'forgiveness', text: '«اللهم إني استغفرك لكل ذنب يمحق الحسنات»', source: 'مأثور' },
-    { cat: 'guidance', text: '«اللهم اجعلني مقيم الصلاة ومن ذريتي»', source: 'القرآن الكريم' },
-    { cat: 'relief', text: '«رب اشرح لي صدري ويسر لي أمري»', source: 'القرآن الكريم' },
-    { cat: 'forgiveness', text: '«ربنا ظلمنا أنفسنا وإن لم تغفر لنا وترحمنا لنكونن من الخاسرين»', source: 'القرآن الكريم' },
-    { cat: 'guidance', text: '«رب زدني علمًا»', source: 'القرآن الكريم' },
-    { cat: 'relief', text: '«رب إني لما أنزلت إلي من خير فقير»', source: 'القرآن الكريم' },
-    { cat: 'forgiveness', text: '«اللهم اغفر ذنبي، ووسع لي في داري، وبارك لي في رزقي»', source: 'الترمذي' },
-    { cat: 'guidance', text: '«اللهم ثبتني بالقول الثابت في الحياة الدنيا وفي الآخرة»', source: 'متفق عليه' }
+    { cat: 'guidance', text: '«اللهم اهدني فيمن هديت، وعافني فيمن عافيت»', source: 'الترمذي' }
 ];
 
-let fridayFontSizeRem = 1.05, duaCategory = 'all', duaSearchTerm = '';
-
-function changeFridayFontSize(step) {
-    fridayFontSizeRem = Math.min(1.5, Math.max(0.95, +(fridayFontSizeRem + step * 0.08).toFixed(2)));
-    document.querySelectorAll('.friday-dua-text').forEach(el => { el.style.fontSize = `${fridayFontSizeRem}rem`; });
-}
+let currentDuaCategory = 'all';
 
 function setDuaCategory(cat) {
-    duaCategory = cat;
-    ['all', 'forgiveness', 'relief', 'guidance'].forEach(k => {
-        const b = document.getElementById(`btn-dua-${k}`);
-        if (b) b.className = 'btn ' + (k === cat ? 'btn-primary' : 'btn-soft');
+    currentDuaCategory = cat;
+    ['all', 'relief', 'guidance', 'forgiveness'].forEach(key => {
+        const btn = document.getElementById(`btn-dua-${key}`);
+        if (btn) btn.className = 'btn ' + (key === cat ? 'btn-primary' : 'btn-soft');
     });
-    renderFridaySection();
+    renderFridayDuas();
 }
 
-function filterDuas(q = '') { duaSearchTerm = q.trim(); renderFridaySection(); }
-
-function renderFridaySection() {
+function renderFridayDuas() {
     const listEl = document.getElementById('friday-duas-list');
     if (!listEl) return;
-    const items = fridayDuasList.filter(d => (duaCategory === 'all' || d.cat === duaCategory) && (!duaSearchTerm || d.text.includes(duaSearchTerm) || d.source.includes(duaSearchTerm)));
-    const badge = document.getElementById('duas-count-badge');
-    if (badge) badge.textContent = `المعروض: ${items.length} من ${fridayDuasList.length} دعاء`;
+    const query = (document.getElementById('dua-search-input')?.value || '').trim();
+    const filtered = fridayDuasList.filter(d => {
+        const matchCat = currentDuaCategory === 'all' || d.cat === currentDuaCategory;
+        const matchQuery = !query || d.text.includes(query) || d.source.includes(query);
+        return matchCat && matchQuery;
+    });
 
     listEl.innerHTML = '';
-    items.forEach((item, idx) => {
-        const row = document.createElement('div'); row.className = 'item-card';
-        row.innerHTML = `<div class="item-body"><div class="item-title-text friday-dua-text" style="font-size:${fridayFontSizeRem}rem">﴿ ${idx + 1} ﴾ ${item.text}</div><div class="item-sub">${item.source}</div></div>`;
-        const copyBtn = document.createElement('button'); copyBtn.className = 'btn btn-soft'; copyBtn.textContent = 'نسخ';
-        copyBtn.onclick = () => { navigator.clipboard?.writeText(item.text).catch(() => {}); copyBtn.textContent = 'نُسخ ✓'; };
-        row.appendChild(copyBtn); listEl.appendChild(row);
+    if (!filtered.length) {
+        listEl.innerHTML = '<p class="muted-note">لا توجد أدعية مطابقة للبحث.</p>';
+        return;
+    }
+
+    filtered.forEach(item => {
+        const card = document.createElement('div');
+        card.className = 'item-card';
+        card.innerHTML = `<div class="item-body"><div class="item-title-text">${item.text}</div><div class="item-sub">${item.source}</div></div>`;
+        const copyBtn = document.createElement('button');
+        copyBtn.className = 'btn btn-soft';
+        copyBtn.textContent = 'نسخ';
+        copyBtn.onclick = () => {
+            navigator.clipboard?.writeText(item.text).catch(() => {});
+            copyBtn.textContent = 'نُسخ ✓';
+        };
+        card.appendChild(copyBtn);
+        listEl.appendChild(card);
     });
 }
 
 // ==========================================
-// 7. مقاطع يوتيوب (ياسر الدوسري من الحرم المكي + أمجد سمير بالعامية)
+// التهيئة عند التحميل
 // ==========================================
-const youtubeVideosCatalog = [
-    { id: 'd1', cat: 'dosari', label: 'الشيخ ياسر الدوسري • الحرم المكي', title: 'صلاة العشاء من المسجد الحرام بمكة المكرمة', videoId: 'KriN1kXYI7s' },
-    { id: 'd2', cat: 'dosari', label: 'الشيخ ياسر الدوسري • الحرم المكي', title: 'صلاة الفجر من الحرم المكي', videoId: 'GWgGsZasXHY' },
-    { id: 'd3', cat: 'dosari', label: 'الشيخ ياسر الدوسري • الحرم المكي', title: 'تلاوة من المسجد الحرام بمكة المكرمة', videoId: 'I3RrCND_a1A' },
-    { id: 'a1', cat: 'amjad', label: 'الشيخ أمجد سمير • عامية', title: 'فاهم 54 | سلسلة لازم تتحرر - التحرر من الغفلة', videoId: 'agFMbV32JIc' },
-    { id: 'a2', cat: 'amjad', label: 'الشيخ أمجد سمير • عامية', title: 'إبليس والحرام المزيّن | ديوانية محفوف', videoId: '2SRqTCd3UkY' },
-    { id: 'a3', cat: 'amjad', label: 'الشيخ أمجد سمير • عامية', title: 'تأملات الإيمان والدنيا | سورة الحديد', videoId: 'nXyyaUk68ZY' }
-];
+document.addEventListener('DOMContentLoaded', () => {
+    const savedPreset = localStorage.getItem('prayer_sound_preset') || 'haramain';
+    const sel = document.getElementById('sound-preset-select');
+    if (sel) sel.value = savedPreset;
 
-function filterVideosCategory(cat) {
-    ['all', 'dosari', 'amjad'].forEach(k => {
-        const btn = document.getElementById(`btn-vid-${k}`);
-        if (btn) btn.className = 'btn ' + (k === cat ? 'btn-primary' : 'btn-soft');
-    });
-    renderVideosList(cat);
-}
+    updateUserGreetingUI();
+    if (!getUserName()) openNameModal();
 
-function renderVideosList(cat = 'all') {
-    const listEl = document.getElementById('videos-list');
-    if (!listEl) return;
-    const items = cat === 'all' ? youtubeVideosCatalog : youtubeVideosCatalog.filter(v => v.cat === cat);
-    listEl.innerHTML = items.map(v => `
-        <div class="video-card">
-            <div><span class="video-tag">${v.label}</span><h3>${v.title}</h3></div>
-            <iframe class="video-frame" src="https://www.youtube.com/embed/${v.videoId}" title="${v.title}" allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture" allowfullscreen></iframe>
-            <a class="btn btn-soft" href="https://www.youtube.com/watch?v=${v.videoId}" target="_blank" rel="noopener noreferrer">فتح في يوتيوب ↗</a>
-        </div>
-    `).join('');
-}
-
-// تهيئة التطبيق
-if (!getUserName()) openNameModal();
-updateUserGreetingUI();
-syncDailyStatusButtons();
-fetchPrayerTimes('Cairo');
-fetchSurahList();
-changeHadithBook('famous');
-renderAzkarList();
-renderQuranEnvelopes();
-renderFridaySection();
-renderCertificateSection();
-renderVideosList('all');
+    syncDailyStatusButtons();
+    fetchPrayerTimes(document.getElementById('city-select')?.value || 'Cairo');
+    fetchSurahList();
+    changeHadithBook('famous');
+    renderAzkarList();
+    renderQuranEnvelopes();
+    renderFridayDuas();
+    renderCertificateSection();
+});
