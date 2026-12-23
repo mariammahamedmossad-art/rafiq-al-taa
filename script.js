@@ -229,7 +229,7 @@ function renderCertificateSection() {
 }
 
 // ==========================================
-// 1. مواقيت الصلاة + تذكير تلقائي كل 15 دقيقة لكل الصلوات
+// 1. مواقيت الصلاة + تذكير تلقائي كل 15 دقيقة حتى التأكيد
 // ==========================================
 const REMINDER_REPEAT_MS = 15 * 60 * 1000;
 let countdownInterval = null;
@@ -350,39 +350,47 @@ function hideReminderBannerUI() {
     if (banner) banner.style.display = 'none';
 }
 
-function getCurrentDuePrayer() {
+function getNextPendingDuePrayer() {
     const fardPrayers = currentPrayerSchedule.filter(p => p.key !== 'Sunrise');
     if (!fardPrayers.length) return null;
+
     const now = new Date();
     const nowMinutes = now.getHours() * 60 + now.getMinutes();
-    let due = null;
+
     for (const p of fardPrayers) {
         const clean = (p.time || '').slice(0, 5);
         const [h, m] = clean.split(':').map(Number);
-        if (!Number.isNaN(h) && !Number.isNaN(m) && nowMinutes >= h * 60 + m) due = p;
+        if (Number.isNaN(h) || Number.isNaN(m)) continue;
+        const isDone = localStorage.getItem(getPrayerAckKey(p.key)) === 'true';
+        if (nowMinutes >= h * 60 + m && !isDone) {
+            return p;
+        }
     }
-    return due;
+    return null;
 }
 
 function checkPrayerScheduleTrigger() {
     if (!currentPrayerSchedule.length) return;
-    const duePrayer = getCurrentDuePrayer();
-    if (!duePrayer || localStorage.getItem(getPrayerAckKey(duePrayer.key)) === 'true') {
+
+    const pendingPrayer = getNextPendingDuePrayer();
+    if (!pendingPrayer) {
         activeAlertPrayer = null;
         hideReminderBannerUI();
         return;
     }
-    activeAlertPrayer = duePrayer;
+
+    activeAlertPrayer = pendingPrayer;
     const nowMs = Date.now();
-    const lastSent = Number(localStorage.getItem(getLastReminderKey(duePrayer.key)) || 0);
+    const lastSent = Number(localStorage.getItem(getLastReminderKey(pendingPrayer.key)) || 0);
+
     if (!lastSent || nowMs - lastSent >= REMINDER_REPEAT_MS) {
-        localStorage.setItem(getLastReminderKey(duePrayer.key), String(nowMs));
-        showReminderBannerUI(duePrayer, 'تذكير كل 15 دقيقة حتى يتم التسجيل');
-        sendSystemPrayerNotification(duePrayer);
+        localStorage.setItem(getLastReminderKey(pendingPrayer.key), String(nowMs));
+        showReminderBannerUI(pendingPrayer, 'تذكير كل 15 دقيقة حتى يتم التسجيل');
+        sendSystemPrayerNotification(pendingPrayer);
         if (audioUnlocked) playAlertTone();
     } else {
         const remain = Math.max(1, 15 - Math.floor((nowMs - lastSent) / 60000));
-        showReminderBannerUI(duePrayer, `التذكير القادم خلال ${remain} دقيقة`);
+        showReminderBannerUI(pendingPrayer, `التذكير القادم خلال ${remain} دقيقة`);
     }
 }
 
@@ -390,7 +398,7 @@ function testPrayerReminderNow() {
     audioUnlocked = true;
     const now = new Date();
     const hm = `${String(now.getHours()).padStart(2, '0')}:${String(now.getMinutes()).padStart(2, '0')}`;
-    const sample = getCurrentDuePrayer() || currentPrayerSchedule.find(p => p.key !== 'Sunrise') || { key: 'Test', name: 'تجريبي', time: hm };
+    const sample = getNextPendingDuePrayer() || currentPrayerSchedule.find(p => p.key !== 'Sunrise') || { key: 'Test', name: 'تجريبي', time: hm };
     activeAlertPrayer = { ...sample, key: `${sample.key}_test` };
     showReminderBannerUI(activeAlertPrayer, 'تجربة التنبيه');
     sendSystemPrayerNotification(activeAlertPrayer);
@@ -398,10 +406,14 @@ function testPrayerReminderNow() {
 }
 
 function confirmPrayerDone() {
-    if (activeAlertPrayer) localStorage.setItem(getPrayerAckKey(activeAlertPrayer.key.replace('_test', '')), 'true');
+    if (activeAlertPrayer) {
+        const realKey = activeAlertPrayer.key.replace('_test', '');
+        localStorage.setItem(getPrayerAckKey(realKey), 'true');
+    }
     updateDailyLog({ prayer: true });
     activeAlertPrayer = null;
     hideReminderBannerUI();
+    checkPrayerScheduleTrigger();
 }
 
 setInterval(checkPrayerScheduleTrigger, 30000);
@@ -636,7 +648,7 @@ function renderAzkarList() {
 }
 
 // ==========================================
-// 5. رسائل من القرآن في أظرف (100 رسالة: عامة + قصص النساء + قصص الأنبياء)
+// 5. رسائل من القرآن في أظرف (100 رسالة متنوعة)
 // ==========================================
 const quranLetterTopics = [
     { cat: 'general', label: 'الطمأنينة', verse: '«فَإِنَّ مَعَ الْعُسْرِ يُسْرًا»', message: 'مع كل ضيق يصحبه الفرج، ولا يغلب عسرٌ يُسرين.', surah: 'الشرح' },
@@ -659,15 +671,25 @@ const quranLetterTopics = [
     { cat: 'prophets', label: 'محمد ﷺ', verse: '«وَلَسَوْفَ يُعْطِيكَ رَبُّكَ فَتَرْضَىٰ»', message: 'وعدٌ بالرضا والفتح لمن صبر وبلّغ.', surah: 'الضحى' }
 ];
 
+const quranAngles = [
+    'تأمل في المعنى',
+    'وقفة مع النفس',
+    'دعاء مرتبط بالآية',
+    'بشارة اليوم',
+    'عمل عملي',
+    'نور للقلب'
+];
+
 const quranLettersData = Array.from({ length: 100 }, (_, idx) => {
     const base = quranLetterTopics[idx % quranLetterTopics.length];
+    const angle = quranAngles[Math.floor(idx / quranLetterTopics.length) % quranAngles.length];
     const num = idx + 1;
     return {
         id: `env-${num}`,
         cat: base.cat,
-        label: `ظرف #${num} — ${base.label}`,
+        label: `ظرف #${num} • ${base.label} (${angle})`,
         verse: base.verse,
-        message: base.message,
+        message: `${base.message} — ${angle}: اربط هذه الآية بيومك الآن.`,
         surah: base.surah
     };
 });
@@ -765,37 +787,28 @@ function renderFridayDuas() {
 }
 
 // ==========================================
-// 7. الفيديوهات: الشيوخ + قصص النساء في القرآن + قصص الأنبياء
+// 7. الفيديوهات: 4 مقاطع لكل قسم (إجمالي 16 فيديو)
 // ==========================================
 const sheikhVideosData = [
-    {
-        id: 'dossary-1',
-        category: 'dossary',
-        tag: 'الشيخ ياسر الدوسري',
-        title: 'تلاوة خاشعة — سورة الرحمن',
-        embedUrl: 'https://www.youtube.com/embed/videoseries?list=PL_Yasser_Recitation'
-    },
-    {
-        id: 'amgad-1',
-        category: 'amgad',
-        tag: 'الشيخ أمجد سمير',
-        title: 'خواطر إيمانية وتزكية القلب',
-        embedUrl: 'https://www.youtube.com/embed/videoseries?list=PL_Amgad_Khawater'
-    },
-    {
-        id: 'women-1',
-        category: 'women',
-        tag: 'قصص النساء في القرآن',
-        title: 'قصة السيدة مريم وأم موسى وآسية',
-        embedUrl: 'https://www.youtube.com/embed/videoseries?list=PL_Women_Quran'
-    },
-    {
-        id: 'prophets-1',
-        category: 'prophets',
-        tag: 'قصص الأنبياء',
-        title: 'دروس وعبر من قصص الأنبياء',
-        embedUrl: 'https://www.youtube.com/embed/videoseries?list=PL_Prophets_Stories'
-    }
+    { id: 'dossary-1', category: 'dossary', tag: 'الشيخ ياسر الدوسري', title: 'تلاوة خاشعة — سورة الرحمن', embedUrl: 'https://www.youtube.com/embed/VIDEO_ID_DOSSARY_1' },
+    { id: 'dossary-2', category: 'dossary', tag: 'الشيخ ياسر الدوسري', title: 'تلاوة مؤثرة — سورة يوسف', embedUrl: 'https://www.youtube.com/embed/VIDEO_ID_DOSSARY_2' },
+    { id: 'dossary-3', category: 'dossary', tag: 'الشيخ ياسر الدوسري', title: 'دعاء القنوت من الحرم المكي', embedUrl: 'https://www.youtube.com/embed/VIDEO_ID_DOSSARY_3' },
+    { id: 'dossary-4', category: 'dossary', tag: 'الشيخ ياسر الدوسري', title: 'تلاوة هادئة — سورة الملك', embedUrl: 'https://www.youtube.com/embed/VIDEO_ID_DOSSARY_4' },
+
+    { id: 'amgad-1', category: 'amgad', tag: 'الشيخ أمجد سمير', title: 'خواطر إيمانية وتزكية القلب', embedUrl: 'https://www.youtube.com/embed/VIDEO_ID_AMGAD_1' },
+    { id: 'amgad-2', category: 'amgad', tag: 'الشيخ أمجد سمير', title: 'كيف نحقق الطمأنينة والرضا؟', embedUrl: 'https://www.youtube.com/embed/VIDEO_ID_AMGAD_2' },
+    { id: 'amgad-3', category: 'amgad', tag: 'الشيخ أمجد سمير', title: 'أهمية الصلاة في حياتنا اليومية', embedUrl: 'https://www.youtube.com/embed/VIDEO_ID_AMGAD_3' },
+    { id: 'amgad-4', category: 'amgad', tag: 'الشيخ أمجد سمير', title: 'حسن الظن بالله عند البلاء', embedUrl: 'https://www.youtube.com/embed/VIDEO_ID_AMGAD_4' },
+
+    { id: 'women-1', category: 'women', tag: 'قصص النساء في القرآن', title: 'قصة السيدة مريم عليها السلام', embedUrl: 'https://www.youtube.com/embed/VIDEO_ID_WOMEN_1' },
+    { id: 'women-2', category: 'women', tag: 'قصص النساء في القرآن', title: 'قصة أم موسى والثبات عند الابتلاء', embedUrl: 'https://www.youtube.com/embed/VIDEO_ID_WOMEN_2' },
+    { id: 'women-3', category: 'women', tag: 'قصص النساء في القرآن', title: 'قصة آسية امرأة فرعون', embedUrl: 'https://www.youtube.com/embed/VIDEO_ID_WOMEN_3' },
+    { id: 'women-4', category: 'women', tag: 'قصص النساء في القرآن', title: 'قصة بلقيس ملكة سبأ', embedUrl: 'https://www.youtube.com/embed/VIDEO_ID_WOMEN_4' },
+
+    { id: 'prophets-1', category: 'prophets', tag: 'قصص الأنبياء', title: 'قصة سيدنا يوسف عليه السلام', embedUrl: 'https://www.youtube.com/embed/VIDEO_ID_PROPHETS_1' },
+    { id: 'prophets-2', category: 'prophets', tag: 'قصص الأنبياء', title: 'قصة سيدنا موسى عليه السلام', embedUrl: 'https://www.youtube.com/embed/VIDEO_ID_PROPHETS_2' },
+    { id: 'prophets-3', category: 'prophets', tag: 'قصص الأنبياء', title: 'قصة سيدنا إبراهيم عليه السلام', embedUrl: 'https://www.youtube.com/embed/VIDEO_ID_PROPHETS_3' },
+    { id: 'prophets-4', category: 'prophets', tag: 'قصص الأنبياء', title: 'قصة سيدنا يونس عليه السلام', embedUrl: 'https://www.youtube.com/embed/VIDEO_ID_PROPHETS_4' }
 ];
 
 let currentVideoFilter = 'all';
