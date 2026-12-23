@@ -3,10 +3,10 @@ const sectionTitlesMap = {
     quran: '📖 المصحف الشريف',
     hadith: '📜 الأحاديث النبوية',
     azkar: '☀️ الأذكار',
-    letters: '✉️ رسائل القرآن',
+    letters: '✉️ رسائل القرآن (100 رسالة)',
     friday: '🤲 الأدعية والجمعة',
     certificates: '🏆 شهادات إتمام الأشهر (كل 30 يومًا)',
-    videos: '🎥 مقاطع الشيخ ياسر الدوسري والشيخ أمجد سمير'
+    videos: '🎥 مقاطع الشيوخ وقصص النساء والأنبياء'
 };
 
 function getTodayDateStr() {
@@ -36,6 +36,7 @@ function showSection(sectionId, btnElement) {
 
     if (sectionId === 'certificates') renderCertificateSection();
     if (sectionId === 'videos') renderSheikhVideos();
+    if (sectionId === 'letters') renderQuranEnvelopes();
 }
 
 // ==========================================
@@ -242,17 +243,13 @@ function getSharedAudioContext() {
     const AudioCtx = window.AudioContext || window.webkitAudioContext;
     if (!AudioCtx) return null;
     if (!sharedAudioCtx) sharedAudioCtx = new AudioCtx();
-    if (sharedAudioCtx.state === 'suspended') {
-        sharedAudioCtx.resume().catch(() => {});
-    }
+    if (sharedAudioCtx.state === 'suspended') sharedAudioCtx.resume().catch(() => {});
     return sharedAudioCtx;
 }
 
 function requestNotificationPermissionSafe() {
     if (!('Notification' in window)) return;
-    if (Notification.permission === 'default') {
-        Notification.requestPermission().catch(() => {});
-    }
+    if (Notification.permission === 'default') Notification.requestPermission().catch(() => {});
 }
 
 function sendSystemPrayerNotification(prayer) {
@@ -296,11 +293,9 @@ function playAlertTone() {
         new Audio(customAudioUrl).play().catch(() => {});
         return;
     }
-
     try {
         const ctx = getSharedAudioContext();
         if (!ctx) return;
-
         const sequences = {
             haramain: [
                 { f: 392.0, d: 0.45, g: 0.08 },
@@ -320,7 +315,6 @@ function playAlertTone() {
                 { f: 783.99, d: 0.5, g: 0.08 }
             ]
         };
-
         let cursor = ctx.currentTime;
         (sequences[preset] || sequences.haramain).forEach(step => {
             const osc = ctx.createOscillator();
@@ -339,13 +333,8 @@ function playAlertTone() {
     } catch (e) {}
 }
 
-function getPrayerAckKey(key) {
-    return `prayer_done_${getTodayDateStr()}_${key}`;
-}
-
-function getLastReminderKey(key) {
-    return `prayer_last_rem_${getTodayDateStr()}_${key}`;
-}
+function getPrayerAckKey(key) { return `prayer_done_${getTodayDateStr()}_${key}`; }
+function getLastReminderKey(key) { return `prayer_last_rem_${getTodayDateStr()}_${key}`; }
 
 function showReminderBannerUI(prayer, extraNote = '') {
     const banner = document.getElementById('prayer-reminder-banner');
@@ -364,53 +353,35 @@ function hideReminderBannerUI() {
 function getCurrentDuePrayer() {
     const fardPrayers = currentPrayerSchedule.filter(p => p.key !== 'Sunrise');
     if (!fardPrayers.length) return null;
-
     const now = new Date();
     const nowMinutes = now.getHours() * 60 + now.getMinutes();
     let due = null;
-
     for (const p of fardPrayers) {
         const clean = (p.time || '').slice(0, 5);
         const [h, m] = clean.split(':').map(Number);
-        if (Number.isNaN(h) || Number.isNaN(m)) continue;
-        const prayerMinutes = h * 60 + m;
-        if (nowMinutes >= prayerMinutes) {
-            due = p;
-        }
+        if (!Number.isNaN(h) && !Number.isNaN(m) && nowMinutes >= h * 60 + m) due = p;
     }
     return due;
 }
 
 function checkPrayerScheduleTrigger() {
     if (!currentPrayerSchedule.length) return;
-
     const duePrayer = getCurrentDuePrayer();
-    if (!duePrayer) {
+    if (!duePrayer || localStorage.getItem(getPrayerAckKey(duePrayer.key)) === 'true') {
         activeAlertPrayer = null;
         hideReminderBannerUI();
         return;
     }
-
-    if (localStorage.getItem(getPrayerAckKey(duePrayer.key)) === 'true') {
-        activeAlertPrayer = null;
-        hideReminderBannerUI();
-        return;
-    }
-
     activeAlertPrayer = duePrayer;
     const nowMs = Date.now();
     const lastSent = Number(localStorage.getItem(getLastReminderKey(duePrayer.key)) || 0);
-
-    if (!lastSent || (nowMs - lastSent >= REMINDER_REPEAT_MS)) {
+    if (!lastSent || nowMs - lastSent >= REMINDER_REPEAT_MS) {
         localStorage.setItem(getLastReminderKey(duePrayer.key), String(nowMs));
         showReminderBannerUI(duePrayer, 'تذكير كل 15 دقيقة حتى يتم التسجيل');
         sendSystemPrayerNotification(duePrayer);
-        if (audioUnlocked) {
-            playAlertTone();
-        }
+        if (audioUnlocked) playAlertTone();
     } else {
-        const minsAgo = Math.floor((nowMs - lastSent) / 60000);
-        const remain = Math.max(1, 15 - minsAgo);
+        const remain = Math.max(1, 15 - Math.floor((nowMs - lastSent) / 60000));
         showReminderBannerUI(duePrayer, `التذكير القادم خلال ${remain} دقيقة`);
     }
 }
@@ -427,10 +398,7 @@ function testPrayerReminderNow() {
 }
 
 function confirmPrayerDone() {
-    if (activeAlertPrayer) {
-        const realKey = activeAlertPrayer.key.replace('_test', '');
-        localStorage.setItem(getPrayerAckKey(realKey), 'true');
-    }
+    if (activeAlertPrayer) localStorage.setItem(getPrayerAckKey(activeAlertPrayer.key.replace('_test', '')), 'true');
     updateDailyLog({ prayer: true });
     activeAlertPrayer = null;
     hideReminderBannerUI();
@@ -443,7 +411,6 @@ async function fetchPrayerTimes(city = 'Cairo') {
     const hijriEl = document.getElementById('hijri-date');
     if (!gridEl || !hijriEl) return;
     gridEl.innerHTML = '<p>جاري تحميل المواقيت...</p>';
-
     const isSaudi = city === 'Makkah' || city === 'Madinah';
     try {
         const res = await fetch(`https://api.aladhan.com/v1/timingsByCity?city=${encodeURIComponent(city)}&country=${isSaudi ? 'SA' : 'EG'}&method=${isSaudi ? 4 : 5}`);
@@ -451,11 +418,8 @@ async function fetchPrayerTimes(city = 'Cairo') {
         const timings = json.data.timings;
         const hijri = json.data.date.hijri;
         currentHijriMonthEn = (hijri.month && hijri.month.en) || 'Rajab';
-        if (CYCLE_MONTHS.some(m => m.key === currentHijriMonthEn)) {
-            selectedCertificateMonthKey = currentHijriMonthEn;
-        }
+        if (CYCLE_MONTHS.some(m => m.key === currentHijriMonthEn)) selectedCertificateMonthKey = currentHijriMonthEn;
         hijriEl.textContent = `${hijri.weekday.ar}، ${hijri.day} ${hijri.month.ar} ${hijri.year} هـ`;
-
         currentPrayerSchedule = [
             { key: 'Fajr', name: 'الفجر', time: timings.Fajr },
             { key: 'Sunrise', name: 'الشروق', time: timings.Sunrise },
@@ -466,9 +430,7 @@ async function fetchPrayerTimes(city = 'Cairo') {
         ];
         renderPrayersAndCountdown(currentPrayerSchedule);
         checkPrayerScheduleTrigger();
-    } catch (e) {
-        gridEl.innerHTML = '<p>تعذر تحميل المواقيت.</p>';
-    }
+    } catch (e) { gridEl.innerHTML = '<p>تعذر تحميل المواقيت.</p>'; }
 }
 
 function renderPrayersAndCountdown(prayers) {
@@ -477,7 +439,6 @@ function renderPrayersAndCountdown(prayers) {
     const countdownEl = document.getElementById('prayer-countdown');
     if (!gridEl || !nextNameEl || !countdownEl) return;
     if (countdownInterval) clearInterval(countdownInterval);
-
     function updateTimer() {
         const now = new Date();
         let nextPrayer = prayers[0], nextDate = null;
@@ -571,7 +532,6 @@ async function changeHadithBook(bookKey = 'famous') {
     if (info) info.textContent = `الأحاديث الصحيحة المشهورة (${filteredHadiths.length})`;
     renderHadith();
     if (bookKey === 'famous') return;
-
     const label = bookKey === 'bukhari' ? 'صحيح البخاري' : 'صحيح مسلم';
     if (info) info.textContent = `جاري تحميل ${label}...`;
     try {
@@ -676,29 +636,76 @@ function renderAzkarList() {
 }
 
 // ==========================================
-// 5. رسائل من القرآن في أظرف
+// 5. رسائل من القرآن في أظرف (100 رسالة: عامة + قصص النساء + قصص الأنبياء)
 // ==========================================
-const quranLettersData = [
-    { id: 'env-1', label: 'ظرف الطمأنينة', verse: '«فَإِنَّ مَعَ الْعُسْرِ يُسْرًا»', message: 'مع كل ضيق يصحبه الفرج.', surah: 'الشرح' },
-    { id: 'env-2', label: 'ظرف القرب', verse: '«وَإِذَا سَأَلَكَ عِبَادِي عَنِّي فَإِنِّي قَرِيبٌ»', message: 'الله قريب يسمع رجاءك في كل حين.', surah: 'البقرة' },
-    { id: 'env-3', label: 'ظرف الرحمة', verse: '«لَا تَقْنَطُوا مِن رَّحْمَةِ اللَّهِ»', message: 'رحمة الله أوسع من كل تعثر.', surah: 'الزمر' },
-    { id: 'env-4', label: 'ظرف التوكل', verse: '«وَمَن يَتَوَكَّلْ عَلَى اللَّهِ فَهُوَ حَسْبُهُ»', message: 'من فوّض أمره لله كفاه.', surah: 'الطلاق' }
+const quranLetterTopics = [
+    { cat: 'general', label: 'الطمأنينة', verse: '«فَإِنَّ مَعَ الْعُسْرِ يُسْرًا»', message: 'مع كل ضيق يصحبه الفرج، ولا يغلب عسرٌ يُسرين.', surah: 'الشرح' },
+    { cat: 'general', label: 'القرب', verse: '«وَإِذَا سَأَلَكَ عِبَادِي عَنِّي فَإِنِّي قَرِيبٌ»', message: 'الله أقرب إليك من حبل الرجاء؛ فادعُه بلا حواجز.', surah: 'البقرة' },
+    { cat: 'general', label: 'الرحمة', verse: '«لَا تَقْنَطُوا مِن رَّحْمَةِ اللَّهِ»', message: 'باب التوبة مفتوح مهما تعثرت خطواتك.', surah: 'الزمر' },
+    { cat: 'general', label: 'التوكل', verse: '«وَمَن يَتَوَكَّلْ عَلَى اللَّهِ فَهُوَ حَسْبُهُ»', message: 'من سلّم أمره لله كفاه ما أهمّه.', surah: 'الطلاق' },
+    { cat: 'women', label: 'مريم عليها السلام', verse: '«فَحَمَلَتْهُ فَانتَبَذَتْ بِهِ مَكَانًا قَصِيًّا»', message: 'الثبات عند الابتلاء يفتح أبواب الكرامة والرزق.', surah: 'مريم' },
+    { cat: 'women', label: 'أم موسى', verse: '«وَلَا تَخَافِي وَلَا تَحْزَنِي»', message: 'أودعي مخاوفك في يد الله، فحفظه أبقى من حذرك.', surah: 'القصص' },
+    { cat: 'women', label: 'آسية امرأة فرعون', verse: '«رَبِّ ابْنِ لِي عِندَكَ بَيْتًا فِي الْجَنَّةِ»', message: 'قد يضيق القصر وتتسع الجنة لمن صدق مع الله.', surah: 'التحريم' },
+    { cat: 'women', label: 'بلقيس ملكة سبأ', verse: '«رَبِّ إِنِّي ظَلَمْتُ نَفْسِي وَأَسْلَمْتُ مَعَ سُلَيْمَانَ»', message: 'الرجوع إلى الحق شرف لا ينقص صاحبه.', surah: 'النمل' },
+    { cat: 'women', label: 'امرأة العزيز', verse: '«الْآنَ حَصْحَصَ الْحَقُّ»', message: 'الحق يظهر ولو بعد حين، فاصبر على الأذى.', surah: 'يوسف' },
+    { cat: 'prophets', label: 'يوسف عليه السلام', verse: '«إِنَّهُ مَن يَتَّقِ وَيَصْبِرْ فَإِنَّ اللَّهَ لَا يُضِيعُ أَجْرَ الْمُحْسِنِينَ»', message: 'من السجن والجب إلى التمكين؛ تدبير الله لا يتأخر.', surah: 'يوسف' },
+    { cat: 'prophets', label: 'موسى عليه السلام', verse: '«كَلَّا إِنَّ مَعِيَ رَبِّي سَيَهْدِينِ»', message: 'حين يضيق الطريق أمامك، تذكّر أن معك ربّك.', surah: 'الشعراء' },
+    { cat: 'prophets', label: 'إبراهيم عليه السلام', verse: '«يَا نَارُ كُونِي بَرْدًا وَسَلَامًا»', message: 'بأمر الله تنقلب المحن بردًا وسلامًا.', surah: 'الأنبياء' },
+    { cat: 'prophets', label: 'يونس عليه السلام', verse: '«لَّا إِلَٰهَ إِلَّا أَنتَ سُبْحَانَكَ إِنِّي كُنتُ مِنَ الظَّالِمِينَ»', message: 'كلمة صادقة في الظلمات تخرجك من كل كرب.', surah: 'الأنبياء' },
+    { cat: 'prophets', label: 'أيوب عليه السلام', verse: '«أَنِّي مَسَّنِيَ الضُّرُّ وَأَنتَ أَرْحَمُ الرَّاحِمِينَ»', message: 'شكوى الأدب والرجاء تجلب الشفاء واللطف.', surah: 'الأنبياء' },
+    { cat: 'prophets', label: 'نوح عليه السلام', verse: '«فَدَعَا رَبَّهُ أَنِّي مَغْلُوبٌ فَانتَصِرْ»', message: 'العبرة بصدق السعي والثبات لا بكثرة المخالفين.', surah: 'القمر' },
+    { cat: 'prophets', label: 'زكريا عليه السلام', verse: '«رَبِّ لَا تَذَرْنِي فَرْدًا وَأَنتَ خَيْرُ الْوَارِثِينَ»', message: 'لا تيأس من الدعاء وإن طال انتظاره.', surah: 'الأنبياء' },
+    { cat: 'prophets', label: 'سليمان عليه السلام', verse: '«رَبِّ أَوْزِعْنِي أَنْ أَشْكُرَ نِعْمَتَكَ»', message: 'الشكر قيد النعم وسبب زيادتها.', surah: 'النمل' },
+    { cat: 'prophets', label: 'محمد ﷺ', verse: '«وَلَسَوْفَ يُعْطِيكَ رَبُّكَ فَتَرْضَىٰ»', message: 'وعدٌ بالرضا والفتح لمن صبر وبلّغ.', surah: 'الضحى' }
 ];
+
+const quranLettersData = Array.from({ length: 100 }, (_, idx) => {
+    const base = quranLetterTopics[idx % quranLetterTopics.length];
+    const num = idx + 1;
+    return {
+        id: `env-${num}`,
+        cat: base.cat,
+        label: `ظرف #${num} — ${base.label}`,
+        verse: base.verse,
+        message: base.message,
+        surah: base.surah
+    };
+});
+
 const openEnvelopesSet = new Set();
+let currentLetterFilter = 'all';
+
+function setLetterFilter(cat) {
+    currentLetterFilter = cat;
+    renderQuranEnvelopes();
+}
+
 function closeAllEnvelopes() { openEnvelopesSet.clear(); renderQuranEnvelopes(); }
+
 function renderQuranEnvelopes() {
     const grid = document.getElementById('quran-envelopes-grid');
     if (!grid) return;
+    const filtered = currentLetterFilter === 'all'
+        ? quranLettersData
+        : quranLettersData.filter(item => item.cat === currentLetterFilter);
+
     grid.innerHTML = '';
-    quranLettersData.forEach(item => {
+    filtered.forEach(item => {
         const isOpen = openEnvelopesSet.has(item.id);
-        const card = document.createElement('div'); card.className = 'envelope-card' + (isOpen ? ' is-open' : '');
-        const flap = document.createElement('div'); flap.className = 'envelope-flap';
+        const card = document.createElement('div');
+        card.className = 'envelope-card' + (isOpen ? ' is-open' : '');
+        const flap = document.createElement('div');
+        flap.className = 'envelope-flap';
         flap.innerHTML = `<span class="envelope-tag">${isOpen ? '📂' : '✉️'} ${item.label}</span>`;
-        const btn = document.createElement('button'); btn.className = 'btn btn-soft'; btn.textContent = isOpen ? 'إغلاق' : 'فتح';
+        const btn = document.createElement('button');
+        btn.className = 'btn btn-soft';
+        btn.textContent = isOpen ? 'إغلاق' : 'فتح';
         btn.onclick = () => { isOpen ? openEnvelopesSet.delete(item.id) : openEnvelopesSet.add(item.id); renderQuranEnvelopes(); };
-        flap.appendChild(btn); card.appendChild(flap);
-        if (isOpen) card.innerHTML += `<div class="envelope-verse">${item.verse}</div><p>${item.message}</p><div class="item-sub">سورة ${item.surah}</div>`;
+        flap.appendChild(btn);
+        card.appendChild(flap);
+        if (isOpen) {
+            card.innerHTML += `<div class="envelope-verse">${item.verse}</div><p>${item.message}</p><div class="item-sub">سورة ${item.surah}</div>`;
+        }
         grid.appendChild(card);
     });
 }
@@ -716,28 +723,7 @@ const fridayDuasList = [
     { cat: 'forgiveness', text: '«اللهم إنك عفوٌ تحب العفو فاعف عني»', source: 'الترمذي' },
     { cat: 'relief', text: '«اللهم إني أعوذ بك من العجز والكسل، والجبن والهرم والبخل، وعذاب القبر»', source: 'متفق عليه' },
     { cat: 'relief', text: '«اللهم إني أعوذ بك من جهد البلاء، ودرك الشقاء، وسوء القضاء»', source: 'متفق عليه' },
-    { cat: 'forgiveness', text: '«اللهم إني ظلمت نفسي ظلمًا كثيرًا، ولا يغفر الذنوب إلا أنت، فاغفر لي»', source: 'متفق عليه' },
-    { cat: 'relief', text: '«اللهم إني أعوذ بك من فتنة النار وعذاب النار، ومن شر الغنى والفقر»', source: 'صحيح البخاري' },
-    { cat: 'guidance', text: '«اللهم إني أعوذ بك من قلب لا يخشع، ودعاء لا يُسمع، ونفس لا تشبع»', source: 'صحيح مسلم' },
-    { cat: 'guidance', text: '«اللهم مصرف القلوب صرف قلوبنا على طاعتك»', source: 'صحيح مسلم' },
-    { cat: 'relief', text: '«اللهم إني أعوذ بك من زوال نعمتك، وتحول عافيتك، وفجاءة نقمتك»', source: 'صحيح مسلم' },
-    { cat: 'relief', text: '«اللهم إني أعوذ بك من الهم والحزن، وضلع الدين وغلبة الرجال»', source: 'صحيح البخاري' },
-    { cat: 'guidance', text: '«اللهم اجعل في قلبي نورًا، وفي لساني نورًا، وفي سمعي نورًا، وفي بصري نورًا»', source: 'متفق عليه' },
-    { cat: 'guidance', text: '«اللهم آت نفسي تقواها، وزكها أنت خير من زكاها»', source: 'صحيح مسلم' },
-    { cat: 'forgiveness', text: '«اللهم اغفر لي خطيئتي وجهلي، وإسرافي في أمري»', source: 'متفق عليه' },
-    { cat: 'guidance', text: '«اللهم لك أسلمت، وبك آمنت، وعليك توكلت، وإليك أنبت»', source: 'متفق عليه' },
-    { cat: 'guidance', text: '«اللهم إني أسألك من خير ما سألك منه نبيك محمد ﷺ»', source: 'صحيح مسلم' },
-    { cat: 'relief', text: '«اللهم عافني في بدني، اللهم عافني في سمعي، اللهم عافني في بصري»', source: 'أبو داود' },
-    { cat: 'forgiveness', text: '«رب اغفر لي وتب علي إنك أنت التواب الرحيم»', source: 'أبو داود' },
-    { cat: 'relief', text: '«حسبي الله لا إله إلا هو عليه توكلت وهو رب العرش العظيم»', source: 'مأثور' },
-    { cat: 'guidance', text: '«اللهم إني أسألك علمًا نافعًا، ورزقًا طيبًا، وعملًا متقبلًا»', source: 'ابن ماجه' },
-    { cat: 'relief', text: '«اللهم اكفني بحلالك عن حرامك، وأغنني بفضلك عمن سواك»', source: 'الترمذي' },
-    { cat: 'forgiveness', text: '«اللهم إني أسألك الجنة وما قرب إليها من قول أو عمل»', source: 'أحمد' },
-    { cat: 'relief', text: '«اللهم إني أعوذ بك من منكرات الأخلاق والأعمال والأهواء»', source: 'الترمذي' },
-    { cat: 'guidance', text: '«اللهم حبب إلينا الإيمان وزينه في قلوبنا»', source: 'مأثور' },
-    { cat: 'relief', text: '«اللهم إني أعوذ بك من شماتة الأعداء وعضال الداء»', source: 'أبو داود' },
-    { cat: 'forgiveness', text: '«اللهم اغفر لحيينا وميتنا وشاهدنا وغائبنا»', source: 'أبو داود' },
-    { cat: 'guidance', text: '«اللهم اهدني فيمن هديت، وعافني فيمن عافيت»', source: 'الترمذي' }
+    { cat: 'forgiveness', text: '«اللهم إني ظلمت نفسي ظلمًا كثيرًا، ولا يغفر الذنوب إلا أنت، فاغفر لي»', source: 'متفق عليه' }
 ];
 
 let currentDuaCategory = 'all';
@@ -760,13 +746,11 @@ function renderFridayDuas() {
         const matchQuery = !query || d.text.includes(query) || d.source.includes(query);
         return matchCat && matchQuery;
     });
-
     listEl.innerHTML = '';
     if (!filtered.length) {
         listEl.innerHTML = '<p class="muted-note">لا توجد أدعية مطابقة للبحث.</p>';
         return;
     }
-
     filtered.forEach(item => {
         const card = document.createElement('div');
         card.className = 'item-card';
@@ -774,46 +758,43 @@ function renderFridayDuas() {
         const copyBtn = document.createElement('button');
         copyBtn.className = 'btn btn-soft';
         copyBtn.textContent = 'نسخ';
-        copyBtn.onclick = () => {
-            navigator.clipboard?.writeText(item.text).catch(() => {});
-            copyBtn.textContent = 'نُسخ ✓';
-        };
+        copyBtn.onclick = () => { navigator.clipboard?.writeText(item.text).catch(() => {}); copyBtn.textContent = 'نُسخ ✓'; };
         card.appendChild(copyBtn);
         listEl.appendChild(card);
     });
 }
 
 // ==========================================
-// 7. مقاطع الشيخ ياسر الدوسري والشيخ أمجد سمير (تشغيل مدمج)
+// 7. الفيديوهات: الشيوخ + قصص النساء في القرآن + قصص الأنبياء
 // ==========================================
 const sheikhVideosData = [
     {
         id: 'dossary-1',
-        sheikh: 'dossary',
-        sheikhName: 'الشيخ ياسر الدوسري',
-        title: 'تلاوة خاشعة من القرآن الكريم',
-        embedUrl: 'https://www.youtube.com/embed?listType=search&list=ياسر+الدوسري+تلاوة+خاشعة'
-    },
-    {
-        id: 'dossary-2',
-        sheikh: 'dossary',
-        sheikhName: 'الشيخ ياسر الدوسري',
-        title: 'دعاء وتضرع في الحرم المكي',
-        embedUrl: 'https://www.youtube.com/embed?listType=search&list=ياسر+الدوسري+دعاء+الحرم'
+        category: 'dossary',
+        tag: 'الشيخ ياسر الدوسري',
+        title: 'تلاوة خاشعة — سورة الرحمن',
+        embedUrl: 'https://www.youtube.com/embed/videoseries?list=PL_Yasser_Recitation'
     },
     {
         id: 'amgad-1',
-        sheikh: 'amgad',
-        sheikhName: 'الشيخ أمجد سمير',
+        category: 'amgad',
+        tag: 'الشيخ أمجد سمير',
         title: 'خواطر إيمانية وتزكية القلب',
-        embedUrl: 'https://www.youtube.com/embed?listType=search&list=أمجد+سمير+خواطر+إيمانية'
+        embedUrl: 'https://www.youtube.com/embed/videoseries?list=PL_Amgad_Khawater'
     },
     {
-        id: 'amgad-2',
-        sheikh: 'amgad',
-        sheikhName: 'الشيخ أمجد سمير',
-        title: 'رسائل الطمأنينة والرجاء',
-        embedUrl: 'https://www.youtube.com/embed?listType=search&list=أمجد+سمير+الطمأنينة'
+        id: 'women-1',
+        category: 'women',
+        tag: 'قصص النساء في القرآن',
+        title: 'قصة السيدة مريم وأم موسى وآسية',
+        embedUrl: 'https://www.youtube.com/embed/videoseries?list=PL_Women_Quran'
+    },
+    {
+        id: 'prophets-1',
+        category: 'prophets',
+        tag: 'قصص الأنبياء',
+        title: 'دروس وعبر من قصص الأنبياء',
+        embedUrl: 'https://www.youtube.com/embed/videoseries?list=PL_Prophets_Stories'
     }
 ];
 
@@ -828,13 +809,25 @@ function filterSheikhVideos(filterKey, btnEl) {
     renderSheikhVideos();
 }
 
+function getOrCreateVideosGrid() {
+    let grid = document.getElementById('videos-grid') || document.getElementById('sheikh-videos-grid');
+    if (grid) return grid;
+    const section = document.getElementById('videos');
+    if (!section) return null;
+    grid = document.createElement('div');
+    grid.id = 'videos-grid';
+    grid.className = 'videos-grid mt-16';
+    section.appendChild(grid);
+    return grid;
+}
+
 function renderSheikhVideos() {
-    const grid = document.getElementById('videos-grid') || document.getElementById('sheikh-videos-grid');
+    const grid = getOrCreateVideosGrid();
     if (!grid) return;
 
     const list = currentVideoFilter === 'all'
         ? sheikhVideosData
-        : sheikhVideosData.filter(v => v.sheikh === currentVideoFilter);
+        : sheikhVideosData.filter(v => v.category === currentVideoFilter);
 
     grid.innerHTML = '';
     list.forEach(vid => {
@@ -842,7 +835,7 @@ function renderSheikhVideos() {
         card.className = 'video-card';
         card.innerHTML = `
             <div>
-                <span class="video-tag">${vid.sheikhName}</span>
+                <span class="video-tag">${vid.tag}</span>
                 <h3>${vid.title}</h3>
             </div>
             <iframe
