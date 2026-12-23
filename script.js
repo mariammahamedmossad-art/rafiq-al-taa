@@ -350,23 +350,24 @@ function hideReminderBannerUI() {
     if (banner) banner.style.display = 'none';
 }
 
+// يبدأ بأحدث صلاة دخل وقتها ولم تُسجَّل بعد (وإذا كانت سابقة نذكرها بالترتيب)
 function getNextPendingDuePrayer() {
     const fardPrayers = currentPrayerSchedule.filter(p => p.key !== 'Sunrise');
     if (!fardPrayers.length) return null;
 
     const now = new Date();
     const nowMinutes = now.getHours() * 60 + now.getMinutes();
-
-    for (const p of fardPrayers) {
+    const dueList = fardPrayers.filter(p => {
         const clean = (p.time || '').slice(0, 5);
         const [h, m] = clean.split(':').map(Number);
-        if (Number.isNaN(h) || Number.isNaN(m)) continue;
+        if (Number.isNaN(h) || Number.isNaN(m)) return false;
         const isDone = localStorage.getItem(getPrayerAckKey(p.key)) === 'true';
-        if (nowMinutes >= h * 60 + m && !isDone) {
-            return p;
-        }
-    }
-    return null;
+        return nowMinutes >= h * 60 + m && !isDone;
+    });
+
+    if (!dueList.length) return null;
+    // الأحدث أولاً حتى لا يعلّق البانر على الفجر طول اليوم
+    return dueList[dueList.length - 1];
 }
 
 function checkPrayerScheduleTrigger() {
@@ -409,6 +410,7 @@ function confirmPrayerDone() {
     if (activeAlertPrayer) {
         const realKey = activeAlertPrayer.key.replace('_test', '');
         localStorage.setItem(getPrayerAckKey(realKey), 'true');
+        localStorage.removeItem(getLastReminderKey(realKey));
     }
     updateDailyLog({ prayer: true });
     activeAlertPrayer = null;
@@ -570,17 +572,21 @@ function nextHadith() { if (filteredHadiths.length) { hadithIndex = (hadithIndex
 function prevHadith() { if (filteredHadiths.length) { hadithIndex = (hadithIndex - 1 + filteredHadiths.length) % filteredHadiths.length; renderHadith(); } }
 
 // ==========================================
-// 4. الأذكار
+// 4. الأذكار (أذكار الصباح مكتملة)
 // ==========================================
 const morningAzkarList = [
     { id: 'm1', text: 'قراءة آية الكرسي عند الصباح طلبًا للحفظ والسكينة', count: 1, note: 'مرة واحدة' },
     { id: 'm2', text: 'قراءة سور الإخلاص والفلق والناس', count: 3, note: '3 مرات لكل سورة' },
     { id: 'm3', text: 'اللهم بك أصبحنا وبك أمسينا وبك نحيا وبك نموت وإليك النشور', count: 1, note: 'مرة واحدة' },
-    { id: 'm4', text: 'اللهم عافني في بدني، اللهم عافني في سمعي، اللهم عافني في بصري', count: 3, note: '3 مرات' },
-    { id: 'm5', text: 'بسم الله الذي لا يضر مع اسمه شيء في الأرض ولا في السماء', count: 3, note: '3 مرات' },
-    { id: 'm6', text: 'رضيت بالله ربًا، وبالإسلام دينًا، وبمحمد ﷺ نبيًا', count: 3, note: '3 مرات' },
-    { id: 'm7', text: 'سبحان الله وبحمده', count: 100, note: '100 مرة' },
-    { id: 'm8', text: 'اللهم صل وسلم على نبينا محمد', count: 10, note: '10 مرات' }
+    { id: 'm4', text: 'أصبحنا وأصبح الملك لله، والحمد لله، لا إله إلا الله وحده لا شريك له', count: 1, note: 'مرة واحدة' },
+    { id: 'm5', text: 'اللهم أنت ربي لا إله إلا أنت، خلقتني وأنا عبدك (سيد الاستغفار)', count: 1, note: 'مرة واحدة' },
+    { id: 'm6', text: 'اللهم عافني في بدني، اللهم عافني في سمعي، اللهم عافني في بصري', count: 3, note: '3 مرات' },
+    { id: 'm7', text: 'بسم الله الذي لا يضر مع اسمه شيء في الأرض ولا في السماء', count: 3, note: '3 مرات' },
+    { id: 'm8', text: 'رضيت بالله ربًا، وبالإسلام دينًا، وبمحمد ﷺ نبيًا', count: 3, note: '3 مرات' },
+    { id: 'm9', text: 'يا حي يا قيوم برحمتك أستغيث أصلح لي شأني كله', count: 1, note: 'مرة واحدة' },
+    { id: 'm10', text: 'سبحان الله وبحمده عدد خلقه ورضا نفسه وزنة عرشه ومداد كلماته', count: 3, note: '3 مرات' },
+    { id: 'm11', text: 'سبحان الله وبحمده', count: 100, note: '100 مرة' },
+    { id: 'm12', text: 'اللهم صل وسلم على نبينا محمد', count: 10, note: '10 مرات' }
 ];
 const eveningAzkarList = [
     { id: 'e1', text: 'قراءة آية الكرسي عند المساء طلبًا للحفظ والسكينة', count: 1, note: 'مرة واحدة' },
@@ -650,47 +656,31 @@ function renderAzkarList() {
 // ==========================================
 // 5. رسائل من القرآن في أظرف (100 رسالة متنوعة)
 // ==========================================
-const quranLetterTopics = [
-    { cat: 'general', label: 'الطمأنينة', verse: '«فَإِنَّ مَعَ الْعُسْرِ يُسْرًا»', message: 'مع كل ضيق يصحبه الفرج، ولا يغلب عسرٌ يُسرين.', surah: 'الشرح' },
-    { cat: 'general', label: 'القرب', verse: '«وَإِذَا سَأَلَكَ عِبَادِي عَنِّي فَإِنِّي قَرِيبٌ»', message: 'الله أقرب إليك من حبل الرجاء؛ فادعُه بلا حواجز.', surah: 'البقرة' },
-    { cat: 'general', label: 'الرحمة', verse: '«لَا تَقْنَطُوا مِن رَّحْمَةِ اللَّهِ»', message: 'باب التوبة مفتوح مهما تعثرت خطواتك.', surah: 'الزمر' },
-    { cat: 'general', label: 'التوكل', verse: '«وَمَن يَتَوَكَّلْ عَلَى اللَّهِ فَهُوَ حَسْبُهُ»', message: 'من سلّم أمره لله كفاه ما أهمّه.', surah: 'الطلاق' },
-    { cat: 'women', label: 'مريم عليها السلام', verse: '«فَحَمَلَتْهُ فَانتَبَذَتْ بِهِ مَكَانًا قَصِيًّا»', message: 'الثبات عند الابتلاء يفتح أبواب الكرامة والرزق.', surah: 'مريم' },
-    { cat: 'women', label: 'أم موسى', verse: '«وَلَا تَخَافِي وَلَا تَحْزَنِي»', message: 'أودعي مخاوفك في يد الله، فحفظه أبقى من حذرك.', surah: 'القصص' },
-    { cat: 'women', label: 'آسية امرأة فرعون', verse: '«رَبِّ ابْنِ لِي عِندَكَ بَيْتًا فِي الْجَنَّةِ»', message: 'قد يضيق القصر وتتسع الجنة لمن صدق مع الله.', surah: 'التحريم' },
-    { cat: 'women', label: 'بلقيس ملكة سبأ', verse: '«رَبِّ إِنِّي ظَلَمْتُ نَفْسِي وَأَسْلَمْتُ مَعَ سُلَيْمَانَ»', message: 'الرجوع إلى الحق شرف لا ينقص صاحبه.', surah: 'النمل' },
-    { cat: 'women', label: 'امرأة العزيز', verse: '«الْآنَ حَصْحَصَ الْحَقُّ»', message: 'الحق يظهر ولو بعد حين، فاصبر على الأذى.', surah: 'يوسف' },
-    { cat: 'prophets', label: 'يوسف عليه السلام', verse: '«إِنَّهُ مَن يَتَّقِ وَيَصْبِرْ فَإِنَّ اللَّهَ لَا يُضِيعُ أَجْرَ الْمُحْسِنِينَ»', message: 'من السجن والجب إلى التمكين؛ تدبير الله لا يتأخر.', surah: 'يوسف' },
-    { cat: 'prophets', label: 'موسى عليه السلام', verse: '«كَلَّا إِنَّ مَعِيَ رَبِّي سَيَهْدِينِ»', message: 'حين يضيق الطريق أمامك، تذكّر أن معك ربّك.', surah: 'الشعراء' },
-    { cat: 'prophets', label: 'إبراهيم عليه السلام', verse: '«يَا نَارُ كُونِي بَرْدًا وَسَلَامًا»', message: 'بأمر الله تنقلب المحن بردًا وسلامًا.', surah: 'الأنبياء' },
-    { cat: 'prophets', label: 'يونس عليه السلام', verse: '«لَّا إِلَٰهَ إِلَّا أَنتَ سُبْحَانَكَ إِنِّي كُنتُ مِنَ الظَّالِمِينَ»', message: 'كلمة صادقة في الظلمات تخرجك من كل كرب.', surah: 'الأنبياء' },
-    { cat: 'prophets', label: 'أيوب عليه السلام', verse: '«أَنِّي مَسَّنِيَ الضُّرُّ وَأَنتَ أَرْحَمُ الرَّاحِمِينَ»', message: 'شكوى الأدب والرجاء تجلب الشفاء واللطف.', surah: 'الأنبياء' },
-    { cat: 'prophets', label: 'نوح عليه السلام', verse: '«فَدَعَا رَبَّهُ أَنِّي مَغْلُوبٌ فَانتَصِرْ»', message: 'العبرة بصدق السعي والثبات لا بكثرة المخالفين.', surah: 'القمر' },
-    { cat: 'prophets', label: 'زكريا عليه السلام', verse: '«رَبِّ لَا تَذَرْنِي فَرْدًا وَأَنتَ خَيْرُ الْوَارِثِينَ»', message: 'لا تيأس من الدعاء وإن طال انتظاره.', surah: 'الأنبياء' },
-    { cat: 'prophets', label: 'سليمان عليه السلام', verse: '«رَبِّ أَوْزِعْنِي أَنْ أَشْكُرَ نِعْمَتَكَ»', message: 'الشكر قيد النعم وسبب زيادتها.', surah: 'النمل' },
-    { cat: 'prophets', label: 'محمد ﷺ', verse: '«وَلَسَوْفَ يُعْطِيكَ رَبُّكَ فَتَرْضَىٰ»', message: 'وعدٌ بالرضا والفتح لمن صبر وبلّغ.', surah: 'الضحى' }
+const quranBaseMessages = [
+    { cat: 'general', surah: 'الشرح', verse: '«فَإِنَّ مَعَ الْعُسْرِ يُسْرًا»', title: 'مخرج بعد الضيق', body: 'لا يغلب عسرٌ يُسرين؛ خذ نفسًا واطمئن.' },
+    { cat: 'general', surah: 'البقرة', verse: '«وَإِذَا سَأَلَكَ عِبَادِي عَنِّي فَإِنِّي قَرِيبٌ»', title: 'قرب بلا واسطة', body: 'الحديث مع الله لا يحتاج ترتيبًا؛ ادعُ بصدق.' },
+    { cat: 'general', surah: 'الزمر', verse: '«لَا تَقْنَطُوا مِن رَّحْمَةِ اللَّهِ»', title: 'باب الرجاء مفتوح', body: 'الندم بداية العودة، ورحمة الله أوسع.' },
+    { cat: 'general', surah: 'الطلاق', verse: '«وَمَن يَتَوَكَّلْ عَلَى اللَّهِ فَهُوَ حَسْبُهُ»', title: 'كفاية المتوكلين', body: 'سلّم نتيجة السعي لله وارتَح.' },
+    { cat: 'women', surah: 'مريم', verse: '«فَحَمَلَتْهُ فَانتَبَذَتْ بِهِ مَكَانًا قَصِيًّا»', title: 'ثبات مريم', body: 'الكرامة قد تأتي في عزلة تحفظ قلبك.' },
+    { cat: 'women', surah: 'القصص', verse: '«وَلَا تَخَافِي وَلَا تَحْزَنِي»', title: 'طمأنينة أم موسى', body: 'أودعي مخاوفك عند من لا يضيع عنده شيء.' },
+    { cat: 'women', surah: 'التحريم', verse: '«رَبِّ ابْنِ لِي عِندَكَ بَيْتًا فِي الْجَنَّةِ»', title: 'عزة آسية', body: 'ثبات القلب في بيئة صعبة أعظم انتصار.' },
+    { cat: 'women', surah: 'النمل', verse: '«رَبِّ إِنِّي ظَلَمْتُ نَفْسِي وَأَسْلَمْتُ»', title: 'إنابة بلقيس', body: 'الاعتراف بالحق بداية النور.' },
+    { cat: 'prophets', surah: 'يوسف', verse: '«إِنَّهُ مَن يَتَّقِ وَيَصْبِرْ»', title: 'مآل الصابرين', body: 'التمكين ثمرة صبر طويل لا يذهب هباءً.' },
+    { cat: 'prophets', surah: 'الشعراء', verse: '«كَلَّا إِنَّ مَعِيَ رَبِّي سَيَهْدِينِ»', title: 'يقين موسى', body: 'حتى أمام البحر، معية الله تغيّر المشهد.' },
+    { cat: 'prophets', surah: 'الأنبياء', verse: '«يَا نَارُ كُونِي بَرْدًا وَسَلَامًا»', title: 'لطف إبراهيم', body: 'بأمر واحد تتحول النار إلى سلام.' },
+    { cat: 'prophets', surah: 'الأنبياء', verse: '«لَّا إِلَٰهَ إِلَّا أَنتَ سُبْحَانَكَ»', title: 'نجاة يونس', body: 'التسبيح والاعتراف يفتحان أبواب الخروج.' }
 ];
 
-const quranAngles = [
-    'تأمل في المعنى',
-    'وقفة مع النفس',
-    'دعاء مرتبط بالآية',
-    'بشارة اليوم',
-    'عمل عملي',
-    'نور للقلب'
-];
-
-const quranLettersData = Array.from({ length: 100 }, (_, idx) => {
-    const base = quranLetterTopics[idx % quranLetterTopics.length];
-    const angle = quranAngles[Math.floor(idx / quranLetterTopics.length) % quranAngles.length];
-    const num = idx + 1;
+const quranLettersData = Array.from({ length: 100 }, (_, i) => {
+    const item = quranBaseMessages[i % quranBaseMessages.length];
+    const cycle = Math.floor(i / quranBaseMessages.length) + 1;
     return {
-        id: `env-${num}`,
-        cat: base.cat,
-        label: `ظرف #${num} • ${base.label} (${angle})`,
-        verse: base.verse,
-        message: `${base.message} — ${angle}: اربط هذه الآية بيومك الآن.`,
-        surah: base.surah
+        id: `env-${i + 1}`,
+        cat: item.cat,
+        label: `رسالة ${i + 1} • ${item.title} (${cycle})`,
+        verse: item.verse,
+        message: `${item.body} — سورة ${item.surah}.`,
+        surah: item.surah
     };
 });
 
@@ -701,7 +691,6 @@ function setLetterFilter(cat) {
     currentLetterFilter = cat;
     renderQuranEnvelopes();
 }
-
 function closeAllEnvelopes() { openEnvelopesSet.clear(); renderQuranEnvelopes(); }
 
 function renderQuranEnvelopes() {
@@ -790,25 +779,25 @@ function renderFridayDuas() {
 // 7. الفيديوهات: 4 مقاطع لكل قسم (إجمالي 16 فيديو)
 // ==========================================
 const sheikhVideosData = [
-    { id: 'dossary-1', category: 'dossary', tag: 'الشيخ ياسر الدوسري', title: 'تلاوة خاشعة — سورة الرحمن', embedUrl: 'https://www.youtube.com/embed/VIDEO_ID_DOSSARY_1' },
-    { id: 'dossary-2', category: 'dossary', tag: 'الشيخ ياسر الدوسري', title: 'تلاوة مؤثرة — سورة يوسف', embedUrl: 'https://www.youtube.com/embed/VIDEO_ID_DOSSARY_2' },
-    { id: 'dossary-3', category: 'dossary', tag: 'الشيخ ياسر الدوسري', title: 'دعاء القنوت من الحرم المكي', embedUrl: 'https://www.youtube.com/embed/VIDEO_ID_DOSSARY_3' },
-    { id: 'dossary-4', category: 'dossary', tag: 'الشيخ ياسر الدوسري', title: 'تلاوة هادئة — سورة الملك', embedUrl: 'https://www.youtube.com/embed/VIDEO_ID_DOSSARY_4' },
+    { id: 'dossary-1', category: 'dossary', tag: 'الشيخ ياسر الدوسري', title: 'تلاوة خاشعة — سورة الرحمن', videoId: 'VIDEO_ID_DOSSARY_1' },
+    { id: 'dossary-2', category: 'dossary', tag: 'الشيخ ياسر الدوسري', title: 'تلاوة مؤثرة — سورة يوسف', videoId: 'VIDEO_ID_DOSSARY_2' },
+    { id: 'dossary-3', category: 'dossary', tag: 'الشيخ ياسر الدوسري', title: 'دعاء القنوت من الحرم المكي', videoId: 'VIDEO_ID_DOSSARY_3' },
+    { id: 'dossary-4', category: 'dossary', tag: 'الشيخ ياسر الدوسري', title: 'تلاوة هادئة — سورة الملك', videoId: 'VIDEO_ID_DOSSARY_4' },
 
-    { id: 'amgad-1', category: 'amgad', tag: 'الشيخ أمجد سمير', title: 'خواطر إيمانية وتزكية القلب', embedUrl: 'https://www.youtube.com/embed/VIDEO_ID_AMGAD_1' },
-    { id: 'amgad-2', category: 'amgad', tag: 'الشيخ أمجد سمير', title: 'كيف نحقق الطمأنينة والرضا؟', embedUrl: 'https://www.youtube.com/embed/VIDEO_ID_AMGAD_2' },
-    { id: 'amgad-3', category: 'amgad', tag: 'الشيخ أمجد سمير', title: 'أهمية الصلاة في حياتنا اليومية', embedUrl: 'https://www.youtube.com/embed/VIDEO_ID_AMGAD_3' },
-    { id: 'amgad-4', category: 'amgad', tag: 'الشيخ أمجد سمير', title: 'حسن الظن بالله عند البلاء', embedUrl: 'https://www.youtube.com/embed/VIDEO_ID_AMGAD_4' },
+    { id: 'amgad-1', category: 'amgad', tag: 'الشيخ أمجد سمير', title: 'خواطر إيمانية وتزكية القلب', videoId: 'VIDEO_ID_AMGAD_1' },
+    { id: 'amgad-2', category: 'amgad', tag: 'الشيخ أمجد سمير', title: 'كيف نحقق الطمأنينة والرضا؟', videoId: 'VIDEO_ID_AMGAD_2' },
+    { id: 'amgad-3', category: 'amgad', tag: 'الشيخ أمجد سمير', title: 'أهمية الصلاة في حياتنا اليومية', videoId: 'VIDEO_ID_AMGAD_3' },
+    { id: 'amgad-4', category: 'amgad', tag: 'الشيخ أمجد سمير', title: 'حسن الظن بالله عند البلاء', videoId: 'VIDEO_ID_AMGAD_4' },
 
-    { id: 'women-1', category: 'women', tag: 'قصص النساء في القرآن', title: 'قصة السيدة مريم عليها السلام', embedUrl: 'https://www.youtube.com/embed/VIDEO_ID_WOMEN_1' },
-    { id: 'women-2', category: 'women', tag: 'قصص النساء في القرآن', title: 'قصة أم موسى والثبات عند الابتلاء', embedUrl: 'https://www.youtube.com/embed/VIDEO_ID_WOMEN_2' },
-    { id: 'women-3', category: 'women', tag: 'قصص النساء في القرآن', title: 'قصة آسية امرأة فرعون', embedUrl: 'https://www.youtube.com/embed/VIDEO_ID_WOMEN_3' },
-    { id: 'women-4', category: 'women', tag: 'قصص النساء في القرآن', title: 'قصة بلقيس ملكة سبأ', embedUrl: 'https://www.youtube.com/embed/VIDEO_ID_WOMEN_4' },
+    { id: 'women-1', category: 'women', tag: 'قصص النساء في القرآن', title: 'قصة السيدة مريم عليها السلام', videoId: 'VIDEO_ID_WOMEN_1' },
+    { id: 'women-2', category: 'women', tag: 'قصص النساء في القرآن', title: 'قصة أم موسى والثبات عند الابتلاء', videoId: 'VIDEO_ID_WOMEN_2' },
+    { id: 'women-3', category: 'women', tag: 'قصص النساء في القرآن', title: 'قصة آسية امرأة فرعون', videoId: 'VIDEO_ID_WOMEN_3' },
+    { id: 'women-4', category: 'women', tag: 'قصص النساء في القرآن', title: 'قصة بلقيس ملكة سبأ', videoId: 'VIDEO_ID_WOMEN_4' },
 
-    { id: 'prophets-1', category: 'prophets', tag: 'قصص الأنبياء', title: 'قصة سيدنا يوسف عليه السلام', embedUrl: 'https://www.youtube.com/embed/VIDEO_ID_PROPHETS_1' },
-    { id: 'prophets-2', category: 'prophets', tag: 'قصص الأنبياء', title: 'قصة سيدنا موسى عليه السلام', embedUrl: 'https://www.youtube.com/embed/VIDEO_ID_PROPHETS_2' },
-    { id: 'prophets-3', category: 'prophets', tag: 'قصص الأنبياء', title: 'قصة سيدنا إبراهيم عليه السلام', embedUrl: 'https://www.youtube.com/embed/VIDEO_ID_PROPHETS_3' },
-    { id: 'prophets-4', category: 'prophets', tag: 'قصص الأنبياء', title: 'قصة سيدنا يونس عليه السلام', embedUrl: 'https://www.youtube.com/embed/VIDEO_ID_PROPHETS_4' }
+    { id: 'prophets-1', category: 'prophets', tag: 'قصص الأنبياء', title: 'قصة سيدنا يوسف عليه السلام', videoId: 'VIDEO_ID_PROPHETS_1' },
+    { id: 'prophets-2', category: 'prophets', tag: 'قصص الأنبياء', title: 'قصة سيدنا موسى عليه السلام', videoId: 'VIDEO_ID_PROPHETS_2' },
+    { id: 'prophets-3', category: 'prophets', tag: 'قصص الأنبياء', title: 'قصة سيدنا إبراهيم عليه السلام', videoId: 'VIDEO_ID_PROPHETS_3' },
+    { id: 'prophets-4', category: 'prophets', tag: 'قصص الأنبياء', title: 'قصة سيدنا يونس عليه السلام', videoId: 'VIDEO_ID_PROPHETS_4' }
 ];
 
 let currentVideoFilter = 'all';
@@ -844,6 +833,10 @@ function renderSheikhVideos() {
 
     grid.innerHTML = '';
     list.forEach(vid => {
+        const isPlaceholder = !vid.videoId || vid.videoId.startsWith('VIDEO_ID_');
+        const embedSrc = `https://www.youtube.com/embed/${vid.videoId}`;
+        const watchSrc = `https://www.youtube.com/results?search_query=${encodeURIComponent(vid.tag + ' ' + vid.title)}`;
+
         const card = document.createElement('div');
         card.className = 'video-card';
         card.innerHTML = `
@@ -851,13 +844,19 @@ function renderSheikhVideos() {
                 <span class="video-tag">${vid.tag}</span>
                 <h3>${vid.title}</h3>
             </div>
-            <iframe
-                class="video-frame"
-                src="${vid.embedUrl}"
-                title="${vid.title}"
-                allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture"
-                allowfullscreen
-                loading="lazy"></iframe>
+            ${isPlaceholder
+                ? `<div class="locked-cert-box" style="padding:18px;">
+                     <p class="muted-note">أضيفي معرّف الفيديو الحقيقي (<code>videoId</code>) لتشغيله هنا.</p>
+                     <a class="btn btn-soft mt-16" href="${watchSrc}" target="_blank" rel="noopener noreferrer">بحث عن المقطع على يوتيوب</a>
+                   </div>`
+                : `<iframe
+                     class="video-frame"
+                     src="${embedSrc}"
+                     title="${vid.title}"
+                     allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture"
+                     allowfullscreen
+                     loading="lazy"></iframe>`
+            }
         `;
         grid.appendChild(card);
     });
