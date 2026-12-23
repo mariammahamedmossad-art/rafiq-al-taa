@@ -350,7 +350,6 @@ function hideReminderBannerUI() {
     if (banner) banner.style.display = 'none';
 }
 
-// يبدأ بأحدث صلاة دخل وقتها ولم تُسجَّل بعد (وإذا كانت سابقة نذكرها بالترتيب)
 function getNextPendingDuePrayer() {
     const fardPrayers = currentPrayerSchedule.filter(p => p.key !== 'Sunrise');
     if (!fardPrayers.length) return null;
@@ -366,7 +365,6 @@ function getNextPendingDuePrayer() {
     });
 
     if (!dueList.length) return null;
-    // الأحدث أولاً حتى لا يعلّق البانر على الفجر طول اليوم
     return dueList[dueList.length - 1];
 }
 
